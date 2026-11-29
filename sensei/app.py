@@ -1,16 +1,13 @@
 """Sensei's HTTP API and page. Run: uvicorn sensei.app:app --port 8080"""
-import hmac
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Header, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import store, watcher
 
-ADMIN_TOKEN = os.environ.get("SENSEI_ADMIN_TOKEN")  # required to change settings when set
 app = FastAPI(title="Sensei", docs_url=None, redoc_url=None)
 
 
@@ -73,13 +70,16 @@ async def join(request: Request):
 
 @app.get("/api/settings")
 def get_settings():
-    return {"repos": watcher.watched_repos(), "token_required": bool(ADMIN_TOKEN)}
+    try:
+        available = watcher.available_repos()
+    except Exception:
+        return error(502, "Sensei can't list repos through the GitHub connector right now.")
+    return {"repos": watcher.watched_repos(), "available": available}
 
 
 @app.post("/api/settings")
-async def save_settings(request: Request, x_sensei_token: str = Header(default="")):
-    if ADMIN_TOKEN and not hmac.compare_digest(x_sensei_token, ADMIN_TOKEN):
-        return error(403, "The admin token is missing or wrong.")
+async def save_settings(request: Request):
+    """Anyone with the page can change the list, but only to repos the GitHub connector already sees."""
     if int(request.headers.get("content-length") or 0) > 10_000:
         return error(413, "Request too large.")
     try:
@@ -87,15 +87,14 @@ async def save_settings(request: Request, x_sensei_token: str = Header(default="
     except (ValueError, AttributeError) as e:
         return error(400, str(e) or "Send JSON like {\"repos\": [\"owner/repo\"]}.")
     current = watcher.watched_repos()
+    allowed = {a["full_name"].lower() for a in watcher.available_repos()}
     for r in set(repos) - set(current):
-        try:
-            watcher.gh(f"/repos/{r}")
-        except Exception:
-            return error(400, f"Sensei can't read {r}. Check the name, or grant the GitHub connector access to it.")
+        if r.lower() not in allowed:
+            return error(400, f"{r} isn't one of the public repos your GitHub connector can see.")
     with watcher.lock:
         store.upsert("repos", [{"full_name": r} for r in repos if r not in current], "full_name")
         removed = [r for r in current if r not in repos]
         if removed:
             store.delete("repos", full_name=store.in_list(removed))  # cascades to their deliverables
         watcher.last_poll["at"] = 0  # fetch the new repos on the next request
-    return {"repos": watcher.watched_repos(), "token_required": bool(ADMIN_TOKEN)}
+    return {"repos": watcher.watched_repos(), "available": watcher.available_repos()}

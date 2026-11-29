@@ -122,7 +122,7 @@ GITHUB_BASE=https://api.github.com GITHUB_TOKEN=$(gh auth token) \
 .venv/bin/uvicorn sensei.app:app --reload --port 8765
 ```
 
-**Deploy** to the Sprite with `./deploy.sh`. It reads `SUPABASE_CONN` and `SENSEI_ADMIN_TOKEN` from `~/.sensei.env` on the Sprite.
+**Deploy** to the Sprite with `./deploy.sh`. It reads `SUPABASE_CONN` from `~/.sensei.env` on the Sprite.
 
 ## 🚧 Status
 

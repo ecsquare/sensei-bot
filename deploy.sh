@@ -1,6 +1,6 @@
 #!/bin/sh
 # Deploy the committed code to the Sprite: copy it, install deps, restart the service.
-# Settings live on the Sprite in ~/.sensei.env (SUPABASE_CONN, SENSEI_ADMIN_TOKEN), never in git.
+# Settings live on the Sprite in ~/.sensei.env (SUPABASE_CONN), never in git.
 set -e
 S=${SPRITE:-sensei}
 D=/home/sprite/sensei

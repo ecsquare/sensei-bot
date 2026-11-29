@@ -74,6 +74,20 @@ lock = threading.Lock()  # ponytail: one global lock, fine for one Sprite and a 
 last_poll = {"at": 0.0, "error": None}
 
 
+_available = {"at": 0.0, "repos": []}
+
+
+def available_repos():
+    """Public repos the GitHub connector's account can see, newest activity first (cached for a minute).
+
+    Public only: Sensei's page is public, so listing private repos would leak their names.
+    """
+    if time.time() - _available["at"] > 60:
+        repos = gh("/user/repos?visibility=public&affiliation=owner,collaborator,organization_member&sort=pushed&per_page=100")
+        _available.update(at=time.time(), repos=[{"full_name": r["full_name"], "description": r["description"] or ""} for r in repos])
+    return _available["repos"]
+
+
 def watched_repos():
     return [r["full_name"] for r in store.select("repos", select="full_name", order="added_at")]
 

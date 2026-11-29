@@ -144,7 +144,7 @@ dialog::backdrop { background: #0008; }
 .repolist a { flex: 1; text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
 .linkbtn { border: 0; background: none; color: var(--hanko); font-size: 13.5px; padding: 4px 6px; }
 .field { display: flex; gap: 8px; }
-.field input, .dlg input[type=password] { flex: 1; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: 100%; }
+.field input, .field select { flex: 1; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: 100%; }
 .err { color: var(--hanko); font-size: 13.5px; min-height: 1em; margin-top: 6px; }
 .seg { display: flex; gap: 4px; background: var(--paper); border-radius: 10px; padding: 3px; }
 .seg button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 7px; }
@@ -185,11 +185,10 @@ dialog::backdrop { background: #0008; }
 </div>
 <dialog id="settings" aria-labelledby="settings-title"><div class="dlg">
   <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="settings-title">Settings</h2><button class="iconbtn always" onclick="settings.close()" aria-label="Close settings">✕</button></div>
-  <section><h3>Repositories Sensei watches</h3><p class="small muted">Sensei reads merged pull requests from these repos through your GitHub connector. Private repos work if the connector can see them.</p>
+  <section><h3>Repositories Sensei watches</h3><p class="small muted">Sensei reads merged pull requests from these repos through your GitHub connector. The list below shows the public repos it can see.</p>
     <ul class="repolist" id="repolist"></ul>
-    <form class="field" id="addrepo"><input name="repo" placeholder="owner/repo or a GitHub URL" aria-label="Repository to watch" autocomplete="off"><button class="btn">Add repository</button></form>
+    <form class="field" id="addrepo"><select name="repo" aria-label="Repository to watch" required></select><button class="btn">Add repository</button></form>
     <div class="err" id="repoerr" role="alert"></div></section>
-  <section id="tokenbox" hidden><h3>Admin token</h3><p class="small muted">Changing repos needs the admin token set on the Sprite. It's kept in this browser only.</p><input type="password" id="token" aria-label="Admin token" autocomplete="off"></section>
   <section><h3>Appearance</h3><div class="seg" role="group" aria-label="Theme"><button data-theme-opt="system">System</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div></section>
 </div></dialog>
 <div class="scrim" onclick="document.body.classList.remove('show-people','show-context')"></div>
@@ -516,36 +515,38 @@ function applyTheme(t) {
   graphs.forEach(cy => cy.style(graphStyle()));
 }
 const settings = document.getElementById("settings");
-let serverRepos = [];
+let serverRepos = [], available = [];
 async function openSettings() {
-  document.getElementById("repoerr").textContent = "";
-  document.getElementById("token").value = load("sensei.token", "");
-  try { const r = await (await fetch("/api/settings")).json(); serverRepos = r.repos; document.getElementById("tokenbox").hidden = !r.token_required; }
-  catch { document.getElementById("repoerr").textContent = "Sensei's server is unreachable, so repos can't be changed right now."; }
+  const err = document.getElementById("repoerr"); err.textContent = "Loading your repos…";
+  try { const res = await fetch("/api/settings"), r = await res.json(); if (!res.ok) throw new Error(r.error); serverRepos = r.repos; available = r.available; err.textContent = ""; }
+  catch (e) { err.textContent = e.message || "Sensei's server is unreachable, so repos can't be changed right now."; }
   renderSettings(); settings.showModal();
 }
 function renderSettings() {
   document.getElementById("repolist").innerHTML = serverRepos.map(r => `<li><a href="https://github.com/${esc(r)}" target="_blank" rel="noopener">${esc(r)}</a><button class="linkbtn" data-rm="${esc(r)}">Stop watching</button></li>`).join("")
     || `<li class="muted">No repos yet. Add one below.</li>`;
+  const choices = available.filter(a => !serverRepos.some(r => r.toLowerCase() === a.full_name.toLowerCase()));
+  const sel = document.querySelector("#addrepo select"), btn = document.querySelector("#addrepo button");
+  sel.innerHTML = choices.length ? `<option value="">Choose a repository</option>` + choices.map(a => `<option value="${esc(a.full_name)}">${esc(a.full_name)}${a.description ? ` — ${esc(a.description.slice(0, 60))}` : ""}</option>`).join("")
+    : `<option value="">${available.length ? "Sensei already watches every repo it can see" : "No public repos found through the connector"}</option>`;
+  sel.disabled = btn.disabled = !choices.length;
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => saveRepos(serverRepos.filter(r => r !== b.dataset.rm), `Stopped watching ${b.dataset.rm}`));
   const pref = load("sensei.theme", null) || "system";
   document.querySelectorAll("[data-theme-opt]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.themeOpt === pref);
     b.onclick = () => { const t = b.dataset.themeOpt; if (t === "system") { try { localStorage.removeItem("sensei.theme"); } catch {} delete document.documentElement.dataset.theme; applyTheme(); } else { store("sensei.theme", t); applyTheme(t); } renderSettings(); }; });
 }
 async function saveRepos(repos, done) {
-  const err = document.getElementById("repoerr"), token = document.getElementById("token").value.trim();
-  err.textContent = "Saving…"; store("sensei.token", token);
+  const err = document.getElementById("repoerr"); err.textContent = "Saving…";
   try {
-    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Sensei-Token": token }, body: JSON.stringify({ repos }) });
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repos }) });
     const r = await res.json();
     if (!res.ok) { err.textContent = r.error || "Sensei couldn't save that."; return false; }
-    serverRepos = r.repos; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. Sensei is fetching their merged pull requests now.</p>`); refresh(); return true;
+    serverRepos = r.repos; available = r.available; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. Sensei is fetching their merged pull requests now.</p>`); refresh(); return true;
   } catch { err.textContent = "Sensei's server is unreachable, so repos can't be changed right now."; return false; }
 }
 document.getElementById("addrepo").onsubmit = async e => {
-  e.preventDefault(); const v = e.target.repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
-  if (!v) return;
-  if (await saveRepos([...serverRepos, v], `Now watching ${v}`)) e.target.repo.value = "";
+  e.preventDefault(); const v = e.target.repo.value;
+  if (v) await saveRepos([...serverRepos, v], `Now watching ${v}`);
 };
 function toggleTheme() { const t = isDark() ? "light" : "dark"; store("sensei.theme", t); applyTheme(t); }
 applyTheme(load("sensei.theme", null));
