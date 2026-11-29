@@ -430,13 +430,18 @@ function mapCard(id) {
     cy.getElementById(ss[step].part).removeClass("dim").addClass("active");
     note.innerHTML = `<b>Step ${step + 1} of ${ss.length}</b>${esc(ss[step].note)}`;
   }
-  b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; step = -1; b.querySelectorAll("[data-v]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
-  b.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { flowIx = +x.dataset.f; step = -1; b.querySelectorAll("[data-f]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
-  b.querySelectorAll("[data-step]").forEach(x => x.onclick = () => { clearInterval(timer); step = Math.min(Math.max(step + +x.dataset.step, 0), steps().length - 1); show(); });
   const play = b.querySelector("[data-play]");
-  if (play) play.onclick = () => { clearInterval(timer); step = 0; show();
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    timer = setInterval(() => { if (step >= steps().length - 1) return clearInterval(timer); step++; show(); }, 1800); };
+  const stop = (label = "Play") => { clearInterval(timer); timer = null; if (play) play.textContent = label; };
+  b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { stop(); view = x.dataset.v; step = -1; b.querySelectorAll("[data-v]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { stop(); flowIx = +x.dataset.f; step = -1; b.querySelectorAll("[data-f]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-step]").forEach(x => x.onclick = () => { stop(); step = Math.min(Math.max(step + +x.dataset.step, 0), steps().length - 1); show(); });
+  // Play steps through on a timer even with reduced motion: the viewer asked for it, and nothing animates, the highlight just moves
+  if (play) play.onclick = () => {
+    if (timer) return stop();
+    if (!steps().length) return;
+    step = 0; show(); play.textContent = "Stop";
+    timer = setInterval(() => { if (step >= steps().length - 1) return stop("Play again"); step++; show(); }, 1800);
+  };
   show();
 }
 
