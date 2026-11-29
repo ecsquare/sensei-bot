@@ -1,15 +1,23 @@
 """Sensei's HTTP API and page. Run: uvicorn sensei.app:app --port 8080"""
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import store, watcher
+from . import scheduler, store, watcher
 
-app = FastAPI(title="Sensei", docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(_app):
+    scheduler.start()  # fetches on the interval set in Settings, while the Sprite is awake
+    yield
+
+
+app = FastAPI(title="Sensei", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 
 def error(code, message):
@@ -67,9 +75,9 @@ def sync_info(s):
 
 @app.post("/api/sync")
 def sync(force: bool = False):
-    """Called every 15 minutes by the scheduled GitHub Action; fetches only when the configured interval is due.
+    """Fetch if due; force=true is the "Fetch now" button, allowed once a minute so the public page can't hammer GitHub.
 
-    force=true is the "Fetch now" button, allowed once a minute so the public page can't hammer GitHub."""
+    Routine fetches come from the in-process scheduler (sensei/scheduler.py)."""
     s = watcher.get_settings()
     if force and not watcher.is_due(s.get("last_sync_at"), 1.5, time.time()):
         return error(429, "Sensei fetched less than a minute ago. Try again shortly.")
