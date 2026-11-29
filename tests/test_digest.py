@@ -200,6 +200,15 @@ def test_digest_one_reads_text_then_saves(repo, github, monkeypatch):
     assert d["digested_at"] and repo.tables["ideas"][0]["key"] == "link-expiry"
 
 
+def test_pending_digests_run_even_when_no_fetch_is_due(db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(watcher, "fetch_new", lambda: calls.append("fetch"))
+    monkeypatch.setattr(digest, "digest_pending", lambda: calls.append("digest"))
+    db.tables["settings"].append({"key": "last_sync_at", "value": 10**12})  # far future: fetch not due
+    assert watcher.sync() is False
+    assert calls == ["digest"]
+
+
 def test_sync_runs_pending_digests_after_fetching(db, monkeypatch):
     order = []
     monkeypatch.setattr(watcher, "fetch_new", lambda: order.append("fetch"))

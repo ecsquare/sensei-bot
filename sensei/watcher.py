@@ -83,21 +83,24 @@ def is_due(last_at, every_minutes, now):
 
 
 def sync(force=False):
-    """Fetch new merges if the configured interval has passed (or when forced). Returns True if it ran."""
+    """Fetch new merges if the configured interval has passed (or when forced), then digest what's pending.
+
+    Digests run on every call, not only when a fetch is due, so retries and a backlog don't wait for the
+    next fetch. Returns True if a fetch ran."""
+    from . import digest  # digest imports watcher
     with lock:
         s = get_settings()
         now = time.time()
-        if not force and not is_due(s.get("last_sync_at"), s.get("sync_every_minutes", 60), now):
-            return False
-        try:
-            fetch_new()
-            err = ""
-        except Exception as e:  # recorded and shown in the page; the next run retries
-            err = str(e)[:500]
-        store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
-        from . import digest  # digest imports watcher
+        ran = force or is_due(s.get("last_sync_at"), s.get("sync_every_minutes", 60), now)
+        if ran:
+            try:
+                fetch_new()
+                err = ""
+            except Exception as e:  # recorded and shown in the page; the next run retries
+                err = str(e)[:500]
+            store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
         digest.digest_pending()  # per-PR failures are recorded on the PR itself
-        return True
+        return ran
 
 
 def sync_in_background(force=False):
