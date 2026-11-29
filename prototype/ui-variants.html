@@ -1,0 +1,236 @@
+<!doctype html>
+<!-- PROTOTYPE (throwaway): three radically different layouts for Sensei's main screen,
+     switchable via ?variant=A|B|C, all on live /api/deliverables data.
+     Question: which structure should the real interface take? -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensei Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<style>
+:root {
+  --bg: #f6f3ee; --panel: #ffffff; --ink: #1d1a16; --muted: #6f675d; --line: #e4ddd2;
+  --accent: #c2410c; --accent-soft: #fde7d9; --claude: #d97757; --codex: #10a37f; --copilot: #6e40c9;
+  --human: #8a8378; --risk: #b42318; --risk-soft: #fde8e7; --decision: #175cd3; --decision-soft: #e3edfc;
+  --glow: #f59e0b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14120f; --panel: #1d1a16; --ink: #f2ede6; --muted: #a39b90; --line: #2f2a24;
+    --accent: #fb923c; --accent-soft: #3a2213; --risk: #f97066; --risk-soft: #3b1714;
+    --decision: #84adff; --decision-soft: #15233d; --human: #a39b90;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14120f; --panel: #1d1a16; --ink: #f2ede6; --muted: #a39b90; --line: #2f2a24;
+  --accent: #fb923c; --accent-soft: #3a2213; --risk: #f97066; --risk-soft: #3b1714;
+  --decision: #84adff; --decision-soft: #15233d; --human: #a39b90;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif; }
+h1, h2, h3 { font-family: Fraunces, Georgia, serif; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+a { color: inherit; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
+.muted { color: var(--muted); }
+.topbar { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-family: Fraunces, serif; font-weight: 700; font-size: 20px; }
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: auto; }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 0 #22c55e88; animation: ping 2s infinite; }
+.live.err i { background: var(--risk); animation: none; }
+@keyframes ping { 70% { box-shadow: 0 0 0 8px #22c55e00; } 100% { box-shadow: 0 0 0 0 #22c55e00; } }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; background: var(--human); }
+.badge.claude { background: var(--claude); } .badge.codex { background: var(--codex); } .badge.copilot { background: var(--copilot); }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--line); flex: none; }
+.chip { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 13px; margin: 2px 4px 2px 0; }
+.chip.decision { background: var(--decision-soft); color: var(--decision); }
+.chip.risk { background: var(--risk-soft); color: var(--risk); }
+.toast { position: fixed; top: 70px; right: 20px; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px; font-size: 14px; transform: translateY(-20px); opacity: 0; transition: .3s; z-index: 20; max-width: calc(100% - 40px); }
+.toast.show { transform: none; opacity: 1; }
+
+/* ---------- Variant A: Constellation ---------- */
+.A { display: grid; grid-template-columns: 1fr 360px; height: calc(100% - 59px); }
+.A #cy { min-height: 400px; }
+.A aside { border-left: 1px solid var(--line); background: var(--panel); padding: 20px; overflow: auto; }
+.A .legend { position: absolute; left: 20px; bottom: 80px; display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.A .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+@media (max-width: 760px) { .A { grid-template-columns: 1fr; grid-template-rows: 55vh auto; } .A aside { border-left: 0; border-top: 1px solid var(--line); } }
+
+/* ---------- Variant B: Live wire ---------- */
+.B { max-width: 720px; margin: 0 auto; padding: 28px 16px 120px; }
+.B .since { background: var(--accent-soft); color: var(--accent); border-radius: 12px; padding: 14px 18px; margin-bottom: 28px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.B .since h2 { font-size: 22px; }
+.B .wire { position: relative; padding-left: 28px; }
+.B .wire::before { content: ""; position: absolute; left: 8px; top: 6px; bottom: 0; width: 2px; background: var(--line); }
+.B .item { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 16px; }
+.B .item::before { content: ""; position: absolute; left: -25px; top: 22px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); border: 2px solid var(--muted); }
+.B .item.new::before { background: var(--accent); border-color: var(--accent); }
+.B .item.new { border-color: var(--accent); }
+.B .meta { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.B .item h3 { font-size: 19px; margin: 8px 0 6px; }
+.B .diffbar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; width: 120px; background: var(--line); }
+.B details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+/* ---------- Variant C: Factory floor ---------- */
+.C { padding: 24px 20px 120px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; align-items: start; }
+.C .factory { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.C .fhead { padding: 18px; display: flex; gap: 14px; align-items: center; border-bottom: 1px solid var(--line); }
+.C .fhead .avatar { width: 48px; height: 48px; }
+.C .ring { margin-left: auto; text-align: center; font-size: 11px; color: var(--muted); }
+.C .mix { display: flex; height: 8px; margin: 0 18px 0; border-radius: 4px; overflow: hidden; }
+.C section { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.C section h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.C .heat { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.C .heat span:last-child { height: 8px; border-radius: 4px; background: var(--accent); opacity: .75; }
+.C .tile { padding: 10px 0; border-top: 1px dashed var(--line); }
+.C .tile:first-of-type { border-top: 0; }
+.C .quiz { margin: 14px 18px 18px; width: calc(100% - 36px); padding: 12px; border-radius: 12px; border: 0; background: var(--ink); color: var(--bg); font: 600 15px Inter, sans-serif; cursor: pointer; }
+
+/* ---------- prototype switcher (not part of the design) ---------- */
+#switcher { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; background: #111; color: #fff; border-radius: 999px; padding: 6px; box-shadow: 0 8px 24px #0006; z-index: 50; font: 600 13px Inter, sans-serif; }
+#switcher button { background: #333; color: #fff; border: 0; border-radius: 999px; width: 32px; height: 32px; cursor: pointer; font-size: 16px; }
+#switcher span { padding: 0 12px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">🥋 Sensei</span>
+  <span class="muted mono" id="repos"></span>
+  <span class="live" id="live"><i></i><span>connecting…</span></span>
+</div>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<div id="switcher"><button id="prev" aria-label="Previous variant">←</button><span id="vlabel"></span><button id="next" aria-label="Next variant">→</button></div>
+
+<script>
+const VARIANTS = { A: "Constellation (graph)", B: "Live wire (timeline)", C: "Factory floor (per colleague)" };
+const keys = Object.keys(VARIANTS);
+let variant = new URLSearchParams(location.search).get("variant") || "A";
+let data = { deliverables: [] }, known = null, cy = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ago = t => { const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? "just now" : s < 3600 ? `${s / 60 | 0}m ago` : s < 86400 ? `${s / 3600 | 0}h ago` : `${s / 86400 | 0}d ago`; };
+const avatar = login => `<img class="avatar" alt="" src="https://github.com/${encodeURIComponent(login)}.png?size=96">`;
+const badge = a => `<span class="badge ${esc(a || "human")}">${a ? "🤖 " + esc(a) : "human"}</span>`;
+// Until the distill step exists, pull Decisions/Risks bullets straight from PR bodies.
+function section(body, name) {
+  const m = (body || "").match(new RegExp(`##\\s*${name}[^\\n]*\\n([\\s\\S]*?)(?=\\n##|$)`, "i"));
+  return m ? [...m[1].matchAll(/^\s*[-*]\s+(.+)$/gm)].map(x => x[1].replace(/\*\*/g, "")) : [];
+}
+const chips = (d, n = 99) => section(d.body, "Decisions").slice(0, n).map(x => `<span class="chip decision">◆ ${esc(x.split(":")[0])}</span>`).join("")
+  + section(d.body, "Risks").slice(0, n).map(x => `<span class="chip risk">⚠ ${esc(x.split(":")[0])}</span>`).join("");
+const component = f => f.includes("/") ? f.split("/").slice(0, -1).join("/") + "/" : f;
+let lastSeen = 0; try { lastSeen = +localStorage.getItem("sensei.lastSeen") || 0; } catch {}
+const isNew = d => new Date(d.merged_at).getTime() > lastSeen;
+
+/* ---------- A ---------- */
+function renderA(app) {
+  app.className = "A";
+  app.innerHTML = `<div id="cy"></div><aside id="detail"><h2>The change graph</h2><p class="muted">Colleagues, their Agents, what they shipped and what it touched. Click any node.</p></aside>
+  <div class="legend"><span><b style="background:var(--ink)"></b>Colleague</span><span><b style="background:var(--claude)"></b>Agent</span><span><b style="background:var(--accent)"></b>Deliverable</span><span><b style="background:var(--decision)"></b>Component</span></div>`;
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const els = [], seen = new Set(), add = (id, data) => { if (!seen.has(id)) { seen.add(id); els.push({ data: { id, ...data } }); } };
+  for (const d of data.deliverables) {
+    const pr = `pr:${d.repo}#${d.number}`;
+    add(`c:${d.owner}`, { label: d.owner, kind: "colleague" });
+    add(pr, { label: `#${d.number} ${d.title}`, kind: "deliverable", size: 24 + Math.min(40, Math.sqrt(d.additions + d.deletions) * 4), ref: d });
+    els.push({ data: { source: `c:${d.owner}`, target: pr } });
+    if (d.agent) { add(`a:${d.agent}`, { label: d.agent, kind: "agent" }); els.push({ data: { source: `a:${d.agent}`, target: pr } }); }
+    for (const f of d.files) { add(`f:${component(f)}`, { label: component(f), kind: "component" }); els.push({ data: { source: pr, target: `f:${component(f)}` } }); }
+  }
+  cy = cytoscape({
+    container: document.getElementById("cy"), elements: els, wheelSensitivity: 0.2,
+    layout: { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 90, padding: 40 },
+    style: [
+      { selector: "node", style: { label: "data(label)", "font-family": "Inter", "font-size": 11, color: v("--ink"), "text-valign": "bottom", "text-margin-y": 6, "text-wrap": "ellipsis", "text-max-width": 140 } },
+      { selector: "node[kind='colleague']", style: { width: 46, height: 46, "background-color": v("--ink"), "font-weight": 600, "font-size": 13 } },
+      { selector: "node[kind='agent']", style: { shape: "hexagon", width: 34, height: 34, "background-color": v("--claude") } },
+      { selector: "node[kind='deliverable']", style: { width: "data(size)", height: "data(size)", "background-color": v("--accent") } },
+      { selector: "node[kind='component']", style: { shape: "round-rectangle", width: 18, height: 18, "background-color": v("--decision"), "font-family": "JetBrains Mono" } },
+      { selector: "edge", style: { width: 1.5, "line-color": v("--line"), "curve-style": "bezier" } },
+      { selector: ".hl", style: { "border-width": 4, "border-color": v("--glow") } },
+    ],
+  });
+  cy.on("tap", "node", e => {
+    cy.elements().removeClass("hl"); e.target.addClass("hl"); e.target.neighborhood().addClass("hl");
+    const n = e.target.data(), el = document.getElementById("detail");
+    if (n.kind === "deliverable") {
+      const d = n.ref;
+      el.innerHTML = `<div class="meta muted">${badge(d.agent)} <span>${esc(d.owner)} · ${ago(d.merged_at)}</span></div><h2 style="margin:10px 0">${esc(d.title)}</h2>
+        <p class="mono muted">+${d.additions} −${d.deletions} · ${d.files.map(esc).join(", ")}</p>${chips(d)}<p><a href="${esc(d.url)}" target="_blank" rel="noopener">Open PR ↗</a></p>`;
+    } else {
+      const linked = e.target.neighborhood("node[kind='deliverable']").map(x => x.data("ref"));
+      el.innerHTML = `<h2>${esc(n.label)}</h2><p class="muted">${n.kind} · ${linked.length} deliverable(s)</p>` +
+        linked.map(d => `<p><b>#${d.number}</b> ${esc(d.title)}<br><span class="muted">${ago(d.merged_at)}</span></p>`).join("");
+    }
+  });
+}
+
+/* ---------- B ---------- */
+function renderB(app) {
+  app.className = "B";
+  const fresh = data.deliverables.filter(isNew);
+  app.innerHTML = `<div class="since"><div><h2>${fresh.length ? `${fresh.length} new since you last looked` : "You're all caught up"}</h2>
+    <span>${data.deliverables.length} deliverables across ${new Set(data.deliverables.map(d => d.owner)).size} factories</span></div>
+    <button class="quiz" style="width:auto;margin:0;padding:10px 14px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer" onclick="markSeen()">Mark as read</button></div>
+    <div class="wire">${data.deliverables.map(d => {
+      const tot = d.additions + d.deletions || 1;
+      return `<article class="item ${isNew(d) ? "new" : ""}"><div class="meta">${avatar(d.owner)}<b style="color:var(--ink)">${esc(d.owner)}</b> ${badge(d.agent)} <span>${ago(d.merged_at)}</span>
+        <span class="diffbar" title="+${d.additions} −${d.deletions}"><span style="width:${d.additions / tot * 100}%;background:#22c55e"></span><span style="width:${d.deletions / tot * 100}%;background:var(--risk)"></span></span></div>
+        <h3><a href="${esc(d.url)}" target="_blank" rel="noopener" style="text-decoration:none">${esc(d.title)}</a></h3>${chips(d, 2)}
+        <details><summary>What changed and why</summary><p class="mono muted">${d.files.map(esc).join(" · ")}</p>${chips(d)}</details></article>`;
+    }).join("")}</div>`;
+}
+function markSeen() { try { localStorage.setItem("sensei.lastSeen", Date.now()); } catch {} lastSeen = Date.now(); render(); }
+
+/* ---------- C ---------- */
+function renderC(app) {
+  app.className = "C";
+  const byOwner = {};
+  for (const d of data.deliverables) (byOwner[d.owner] ??= []).push(d);
+  app.innerHTML = Object.entries(byOwner).map(([owner, ds]) => {
+    const agents = {}; ds.forEach(d => agents[d.agent || "human"] = (agents[d.agent || "human"] || 0) + 1);
+    const heat = {}; ds.forEach(d => d.files.forEach(f => heat[component(f)] = (heat[component(f)] || 0) + 1));
+    const max = Math.max(...Object.values(heat));
+    const risks = ds.flatMap(d => section(d.body, "Risks"));
+    return `<div class="factory"><div class="fhead">${avatar(owner)}<div><h3>${esc(owner)}'s factory</h3><span class="muted">${ds.length} deliverables · last ${ago(ds[0].merged_at)}</span></div>
+      <div class="ring"><svg width="52" height="52" viewBox="0 0 36 36" role="img" aria-label="Mastery 0%"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--glow)" stroke-width="4" stroke-dasharray="0 100" transform="rotate(-90 18 18)"/><text x="18" y="22" text-anchor="middle" font-size="10" fill="var(--ink)">0%</text></svg><br>mastery</div></div>
+      <div class="mix" style="margin-top:14px">${Object.entries(agents).map(([a, n]) => `<span title="${esc(a)}: ${n}" style="flex:${n};background:var(--${a === "human" ? "human" : a})"></span>`).join("")}</div>
+      <section><h4>Hot components</h4>${Object.entries(heat).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, n]) => `<div class="heat"><span class="mono" style="min-width:110px">${esc(f)}</span><span style="width:${n / max * 100}%"></span></div>`).join("")}</section>
+      <section><h4>Open risks (${risks.length})</h4>${risks.slice(0, 3).map(r => `<span class="chip risk">⚠ ${esc(r.split(":")[0])}</span>`).join("") || '<span class="muted">none flagged</span>'}</section>
+      <section><h4>Shipped</h4>${ds.map(d => `<div class="tile">${badge(d.agent)} <a href="${esc(d.url)}" target="_blank" rel="noopener"><b>${esc(d.title)}</b></a><br><span class="muted">${ago(d.merged_at)} · +${d.additions} −${d.deletions}</span></div>`).join("")}</section>
+      <button class="quiz" disabled title="Coming with the knowledge step">🎯 Quiz me on ${esc(owner)}'s factory</button></div>`;
+  }).join("") || '<p class="muted">No deliverables yet.</p>';
+}
+
+/* ---------- plumbing ---------- */
+function render() {
+  const app = document.getElementById("app"); app.innerHTML = ""; if (cy) { cy.destroy(); cy = null; }
+  ({ A: renderA, B: renderB, C: renderC })[variant](app);
+  document.getElementById("vlabel").textContent = `${variant} · ${VARIANTS[variant]}`;
+}
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 5000); }
+async function refresh() {
+  const live = document.getElementById("live");
+  try {
+    data = await (await fetch("/api/deliverables")).json();
+    document.getElementById("repos").textContent = data.repos.join(", ");
+    live.classList.toggle("err", !!data.error);
+    live.lastChild.textContent = data.error ? "watch error: " + data.error : "watching · checked " + ago(data.polled_at * 1000);
+    const ids = new Set(data.deliverables.map(d => d.url));
+    if (known) { const added = data.deliverables.filter(d => !known.has(d.url)); if (added.length) { toast(`New from ${added[0].owner}'s factory: ${added[0].title}`); render(); } }
+    else render();
+    known = ids;
+  } catch (e) { live.classList.add("err"); live.lastChild.textContent = "offline"; }
+}
+function go(step) { variant = keys[(keys.indexOf(variant) + step + keys.length) % keys.length]; history.replaceState(null, "", "?variant=" + variant); render(); }
+document.getElementById("prev").onclick = () => go(-1);
+document.getElementById("next").onclick = () => go(1);
+addEventListener("keydown", e => { if (e.target.closest("input,textarea,[contenteditable]")) return; if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
+refresh(); setInterval(refresh, 10000);
+</script>
+</body>
+</html>
