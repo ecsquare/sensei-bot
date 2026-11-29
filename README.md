@@ -16,7 +16,9 @@ Sensei reads each one, explains it in plain words, **draws what changed**, and *
 
 </div>
 
-<!-- DEMO VIDEO: replace this comment with the uploaded github.com/user-attachments/... video link -->
+<p align="center"><b>🎬 2-minute demo</b>, recorded on the live app</p>
+
+https://github.com/user-attachments/assets/ca465aa3-9636-4f9d-a1f9-28e1d0918e92
 
 ---
 
