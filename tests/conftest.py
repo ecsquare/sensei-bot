@@ -93,7 +93,6 @@ def no_real_claude(monkeypatch):
     """Tests never spend tokens: no credential, and any unpatched Claude call fails loudly."""
     from sensei import claude
     monkeypatch.delenv("ANTHROPIC_TOKEN", raising=False)
-    monkeypatch.setattr(claude, "_client", None)
 
     def refuse(*a, **k):
         raise AssertionError("a test tried to call Claude for real")

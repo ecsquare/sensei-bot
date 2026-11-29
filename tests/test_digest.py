@@ -1,4 +1,5 @@
-from types import SimpleNamespace
+import json
+import subprocess
 
 import pytest
 
@@ -207,48 +208,83 @@ def test_sync_runs_pending_digests_after_fetching(db, monkeypatch):
     assert order == ["fetch", "digest"]
 
 
-# --- the Claude client ----------------------------------------------------------------------
-
-def fake_client(response, calls):
-    def create(**kwargs):
-        calls.append(kwargs)
-        return response
-    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
-
-
-def reply(stop="end_turn", text='{"ok": true}'):
-    return SimpleNamespace(stop_reason=stop, model="claude-opus-5-5", content=[SimpleNamespace(type="text", text=text)])
-
+# --- the Claude client (headless Claude Code) ------------------------------------------------
 
 @pytest.fixture
-def real_structured(monkeypatch):
-    """Undo the autouse guard to test claude.structured itself against a fake client."""
+def cli(monkeypatch):
+    """Fake `claude -p`: records the call and returns the JSON result object we tell it to."""
     monkeypatch.setattr(claude, "structured", ORIGINAL_STRUCTURED)
-    return claude
-
-
-def test_structured_parses_json_and_sends_schema_to_haiku(real_structured, monkeypatch):
-    calls = []
-    monkeypatch.setattr(real_structured, "client", lambda: fake_client(reply(), calls))
-    data, model = real_structured.structured("sys", "user", {"type": "object"})
-    assert data == {"ok": True} and model == "claude-opus-5-5"
-    sent = calls[0]
-    assert sent["output_config"]["format"]["schema"] == {"type": "object"}
-    assert sent["betas"] == ["oauth-2025-04-20"] and "fallbacks" not in sent
-    assert sent["model"] == "claude-haiku-5-5"
-
-
-@pytest.mark.parametrize("stop, message", [("refusal", "declined"), ("max_tokens", "cut off")])
-def test_structured_raises_on_refusal_and_truncation(real_structured, monkeypatch, stop, message):
-    monkeypatch.setattr(real_structured, "client", lambda: fake_client(reply(stop=stop), []))
-    with pytest.raises(real_structured.ClaudeError, match=message):
-        real_structured.structured("sys", "user", {})
-
-
-def test_client_sends_the_token_as_bearer(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_TOKEN", "sk-ant-oat01-test")
-    c = claude.client()
-    assert c.auth_token == "sk-ant-oat01-test" and c.api_key is None
+    monkeypatch.setenv("SENSEI_CLAUDE_BIN", "/bin/claude-fake")
+    state = {"out": {"type": "result", "subtype": "success", "is_error": False, "structured_output": {"ok": True},
+                     "modelUsage": {"claude-haiku-5-5": {}}}, "calls": []}
+
+    def run(cmd, **kw):
+        state["calls"].append({"cmd": cmd, **kw})
+        if state.get("raise"):
+            raise state["raise"]
+        out = state["out"] if isinstance(state["out"], str) else json.dumps(state["out"])
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr=state.get("stderr", ""))
+    monkeypatch.setattr(claude.subprocess, "run", run)
+    return state
+
+
+def test_runs_claude_code_headless_with_schema_and_no_tools(cli):
+    data, model = claude.structured("the system prompt", "the PR text", {"type": "object"})
+    assert data == {"ok": True} and model == "claude-haiku-5-5"
+    call = cli["calls"][0]
+    cmd = call["cmd"]
+    assert cmd[:2] == ["/bin/claude-fake", "-p"]
+    assert cmd[cmd.index("--model") + 1] == "claude-haiku-5-5"
+    assert cmd[cmd.index("--tools") + 1] == ""                       # no tools: it only reads and answers
+    assert json.loads(cmd[cmd.index("--json-schema") + 1]) == {"type": "object"}
+    assert cmd[cmd.index("--system-prompt") + 1] == "the system prompt"
+    assert call["input"] == "the PR text"                            # PR text on stdin, not argv
+
+
+def test_token_goes_through_the_environment_never_argv(cli, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "should-not-leak")
+    claude.structured("s", "u", {})
+    call = cli["calls"][0]
+    assert call["env"]["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-test"
+    assert "ANTHROPIC_TOKEN" not in call["env"] and "ANTHROPIC_API_KEY" not in call["env"]
+    assert not any("sk-ant" in part for part in call["cmd"])
+
+
+def test_rate_limit_is_temporary(cli):
+    cli["out"] = {"type": "result", "subtype": "error_during_execution", "is_error": True, "api_error_status": 429, "result": "rate limited"}
+    with pytest.raises(claude.ClaudeError) as e:
+        claude.structured("s", "u", {})
+    assert e.value.temporary
+
+
+def test_other_errors_count_as_failures(cli):
+    cli["out"] = {"type": "result", "subtype": "error_max_structured_output_retries", "is_error": True, "result": "bad"}
+    with pytest.raises(claude.ClaudeError) as e:
+        claude.structured("s", "u", {})
+    assert not e.value.temporary
+
+
+def test_timeout_is_temporary(cli):
+    cli["raise"] = subprocess.TimeoutExpired("claude", 180)
+    with pytest.raises(claude.ClaudeError) as e:
+        claude.structured("s", "u", {})
+    assert e.value.temporary
+
+
+def test_non_json_output_is_reported(cli):
+    cli["out"], cli["stderr"] = "not json", "Invalid API key"
+    with pytest.raises(claude.ClaudeError, match="Invalid API key"):
+        claude.structured("s", "u", {})
+
+
+def test_configured_needs_token_and_binary(monkeypatch, tmp_path):
+    fake = tmp_path / "claude"
+    fake.write_text("")
+    monkeypatch.setenv("SENSEI_CLAUDE_BIN", str(fake))
+    assert not claude.configured()                                   # no token
+    monkeypatch.setenv("ANTHROPIC_TOKEN", "sk-ant-oat01-test")
+    assert claude.configured()
 
 
 def test_env_file_loader_does_not_override_and_skips_comments(tmp_path, monkeypatch):
