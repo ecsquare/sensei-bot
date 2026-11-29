@@ -510,9 +510,74 @@ async function gapCard() {
   });
   svg.addEventListener("mouseleave", () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); });
 }
+/* ============ quiz: questions from the server, answers graded on the server ============ */
+let quizRun = null;
+const KIND = { why: "Why", connection: "How it connects", risk: "What could go wrong", explain: "Explain it back" };
 async function startQuiz() {
+  if (quizRun) return;
   await think(250);
-  say(`<p>${S.ideas.length ? "Quizzes are on their way." : notReadText()} Sensei writes the questions from what each pull request decided and risked.</p>`);
+  const withIdeas = owners().filter(o => factoryIdeas(o).length);
+  if (!withIdeas.length) return say(`<p>${notReadText()} Sensei writes the questions from what each pull request decided and risked.</p>`);
+  const owner = scope && withIdeas.includes(scope) ? scope : withIdeas.sort((a, b) => factoryMastery(a).pct - factoryMastery(b).pct)[0];
+  const res = await fetch(`/api/quiz?learner=${me.id}&owner=${encodeURIComponent(owner)}`).catch(() => null), r = res && await res.json();
+  if (!res?.ok) return say(`<p>${esc(r?.error || "Sensei's server is unreachable. Try again in a moment.")}</p>`);
+  if (!r.questions.length) return say(`<p>No questions on ${esc(nameOf(owner))}'s factory right now. They appear as Sensei reads new changes.</p>`);
+  if (owner !== scope) { scope = owner; boardTab = "factory"; renderSides(); }
+  quizRun = { owner, qs: r.questions, i: 0, right: 0, points: 0, before: factoryMastery(owner).pct, rankBefore: yourRank() };
+  renderChips();
+  say(`<p>${r.questions.length} questions on <b>${esc(nameOf(owner))}'s factory</b>, starting with what you haven't learned yet. A right answer locks in that idea and earns points the first time.</p>`);
+  askNext();
+}
+async function sendAnswer(q, payload) {
+  const res = await fetch("/api/answers", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ learner_id: me.id, question_id: q.id, ...payload }) }).catch(() => null);
+  const r = res && await res.json();
+  if (!res?.ok) throw new Error(r?.error || "Sensei's server is unreachable. Try again in a moment.");
+  return r;
+}
+function verdict(r) {
+  if (r.correct) quizRun.right++;
+  quizRun.points += r.points;
+  const cite = r.cite ? ` From <a href="${esc(r.cite.url)}" target="_blank" rel="noopener">#${r.cite.number} ${esc(r.cite.title)}</a>.` : "";
+  const extra = r.feedback ? `<p>${esc(r.feedback)}</p>` : "";
+  say(`<p><b>${r.correct ? "Right." : "Not quite."}</b>${r.points ? ` +${r.points} points.` : ""}</p>${extra}<p class="small">${md(r.explanation)}${cite}</p>`);
+}
+async function askNext() {
+  const run = quizRun;
+  if (run.i >= run.qs.length) return finishQuiz();
+  await think(300);
+  const q = run.qs[run.i], n = `${run.i + 1} of ${run.qs.length}`;
+  const head = `<div class="qkind">${KIND[q.kind]}, question ${n}, about ${esc(q.idea)} in #${q.deliverable.number}</div><div class="qtext">${esc(q.question)}</div>`;
+  if (q.kind === "explain") {
+    const b = say(`${head}<form><textarea aria-label="Your explanation" placeholder="Write it as you would to a teammate" maxlength="2000"></textarea><button class="btn">Check my explanation</button><div class="err" role="alert"></div></form>`);
+    const form = b.querySelector("form");
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const text = form.querySelector("textarea").value.trim(); if (!text) return;
+      form.querySelector("button").disabled = true; form.querySelector(".err").textContent = "Sensei is reading your explanation…";
+      try { const r = await sendAnswer(q, { text }); form.innerHTML = `<p class="small muted">You wrote: ${esc(text)}</p>`; verdict(r); run.i++; await refresh(); askNext(); }
+      catch (err) { form.querySelector(".err").textContent = err.message; form.querySelector("button").disabled = false; }
+    };
+    return b.querySelector("textarea").focus({ preventScroll: true });
+  }
+  const b = say(`${head}<div class="options">${q.options.map((o, k) => `<button class="option" data-k="${k}">${esc(o)}</button>`).join("")}</div><div class="err" role="alert"></div>`);
+  b.querySelectorAll(".option").forEach(btn => btn.onclick = async () => {
+    b.querySelectorAll(".option").forEach(x => x.disabled = true);
+    try {
+      const r = await sendAnswer(q, { choice: +btn.dataset.k });
+      b.querySelectorAll(".option").forEach(x => { if (+x.dataset.k === r.answer) x.classList.add("right"); else if (x === btn) x.classList.add("wrong"); });
+      verdict(r); run.i++; await refresh(); askNext();
+    } catch (err) { b.querySelector(".err").textContent = err.message; b.querySelectorAll(".option").forEach(x => x.disabled = false); }
+  });
+  b.querySelector(".option").focus({ preventScroll: true });
+}
+async function finishQuiz() {
+  const run = quizRun; quizRun = null;
+  await think(400);
+  const after = factoryMastery(run.owner).pct, b0 = beltFor(run.before ?? 0), b1 = beltFor(after ?? 0), rank = yourRank(), promoted = b1.name !== b0.name;
+  say(`<h3>${promoted ? `${cap(b1.name)} belt earned` : `${run.right} of ${run.qs.length} right`}</h3><div class="${promoted ? "promo" : ""}">${beltSVG(after ?? 0)}</div>
+    <p style="margin-top:8px">You understand ${after ?? 0}% of ${esc(nameOf(run.owner))}'s factory, up from ${run.before ?? 0}%, and earned ${run.points} points.${rank && run.rankBefore && rank < run.rankBefore ? ` You moved up to <b>${ordinal(rank)}</b> on the team leaderboard.` : ""}</p>`);
+  renderSides(); renderChips();
 }
 
 /* ============ joining: the learner is a row in Supabase ============ */
@@ -547,7 +612,7 @@ async function send(text) {
 }
 function renderChips() {
   const chips = [["Catch me up", "Catch me up"], [`Quiz me${scope ? ` on ${firstName(scope)}'s factory` : ""}`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
-  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me ? "" : "disabled"}>${esc(label)}</button>`).join("");
+  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me && !quizRun ? "" : "disabled"}>${esc(label)}</button>`).join("");
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
 document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); if (!me) return; send(i.value); i.value = ""; };

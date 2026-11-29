@@ -21,7 +21,8 @@ class FakeStore:
                 continue
             op, _, arg = v.partition(".")
             val = row.get(k)
-            if op == "eq" and str(val) != arg:
+            text = str(val).lower() if isinstance(val, bool) else str(val)  # PostgREST writes booleans as true/false
+            if op == "eq" and text != arg:
                 return False
             if op == "neq" and str(val) == arg:
                 return False
@@ -32,6 +33,8 @@ class FakeStore:
             if op == "lt" and not float(val) < float(arg):
                 return False
             if op == "is" and arg == "null" and val is not None:
+                return False
+            if op == "not" and arg == "is.null" and val is None:
                 return False
         return True
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import digest, scheduler, store, watcher
+from . import digest, quiz, scheduler, store, watcher
 
 
 @asynccontextmanager
@@ -86,6 +86,28 @@ async def join(request: Request):
     rows = store.request("POST", "learners", {"on_conflict": "name"}, [{"name": name}],
                          "resolution=merge-duplicates,return=representation")
     return {"id": rows[0]["id"], "name": rows[0]["name"]}
+
+
+@app.get("/api/quiz")
+def get_quiz(learner: int, owner: str | None = None):
+    """Questions only: answers, key points and explanations stay on the server until the learner answers."""
+    try:
+        return {"questions": quiz.pick(learner, owner)}
+    except quiz.QuizError as e:
+        return error(e.status, str(e))
+
+
+@app.post("/api/answers")
+async def answer(request: Request):
+    if int(request.headers.get("content-length") or 0) > 10_000:
+        return error(413, "Answer too long.")
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("learner_id"), int) or not isinstance(body.get("question_id"), int):
+        return error(400, "Send learner_id and question_id, plus choice or text.")
+    try:
+        return quiz.grade(body["learner_id"], body["question_id"], body.get("choice"), body.get("text"))
+    except quiz.QuizError as e:
+        return error(e.status, str(e))
 
 
 @app.get("/api/settings")
