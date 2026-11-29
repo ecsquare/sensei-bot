@@ -19,6 +19,7 @@ if context.config.config_file_name:
 url = os.environ.get("DATABASE_URL")
 if not url:
     sys.exit("DATABASE_URL is not set. Put Supabase's session pooler URL in .env, then: set -a; . ./.env; set +a")
+url = url.replace("postgresql://", "postgresql+psycopg://", 1)  # accept the URI exactly as Supabase shows it
 
 
 def include_object(obj, name, type_, reflected, compare_to):
