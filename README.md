@@ -93,8 +93,36 @@ The demo runs on [**PostHog/posthog-js**](https://github.com/PostHog/posthog-js)
 
 - **Runtime:** a [Fly.io Sprite](https://fly.io/sprites), a hardware-isolated Linux computer that sleeps when idle and wakes on request.
 - **Connectors:** GitHub and Anthropic through the Sprites API gateway, so no secrets are stored in the code.
-- **Server:** Python standard library only (`http.server`, `sqlite3`, `urllib`), with nothing to install.
+- **Server:** FastAPI, with Supabase Postgres reached through the Sprites Supabase connector and the schema managed by Alembic migrations.
 - **UI:** a single HTML page with a graph view.
+
+## 🧑‍💻 Development
+
+```sh
+uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r requirements-dev.txt
+.venv/bin/python -m pytest -q        # offline: GitHub and Supabase are faked in tests/conftest.py
+```
+
+**Database.** Supabase Postgres. The app reads and writes tables through the Sprites **Supabase connector** (PostgREST), so no database secret lives on the Sprite. The schema is managed with **Alembic**, run from your machine:
+
+```sh
+echo 'DATABASE_URL=postgresql+psycopg://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres' > .env
+set -a; . ./.env; set +a
+.venv/bin/alembic upgrade head      # apply migrations
+.venv/bin/alembic check             # models in sensei/db.py match the migrations
+```
+
+Every table has row-level security on with no policies, so only the connector's secret key can read it.
+
+**Run locally** against Supabase directly:
+
+```sh
+SUPABASE_REST=https://<ref>.supabase.co/rest/v1 SUPABASE_KEY=<sb_secret_...> \
+GITHUB_BASE=https://api.github.com GITHUB_TOKEN=$(gh auth token) \
+.venv/bin/uvicorn sensei.app:app --reload --port 8765
+```
+
+**Deploy** to the Sprite with `./deploy.sh`. It reads `SUPABASE_CONN` from `~/.sensei.env` on the Sprite.
 
 ## 🚧 Status
 

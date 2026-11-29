@@ -31,6 +31,8 @@ Made while charting (Nov 28, before tickets existed):
 - [Demo repos and agent-authorship signals](issues/01-demo-repos-and-agent-signals.md): demo on **PostHog/posthog-js** (145 Agent-authored Deliverables, 26 Colleagues, rich PR bodies); **getsentry/sentry-javascript** as the multi-Agent extra. Detection uses the body footer, then commit trailers, then known agent bots. Branch prefixes are ignored.
 - Demo repo changed (Nov 29): our own **[ecsquare/sensei-demo-factory](https://github.com/ecsquare/sensei-demo-factory)**, with real Claude-authored PRs that build on each other (expiry → legacy-data crash → fix). posthog-js stays the scale demo. Watcher live on the Sprite via the GitHub connector (on-demand polling, 20 s throttle).
 - Interface (Nov 29, user feedback): **one chat-first page**. People on the left switch which Factory you're looking at, the chat with Sensei is in the middle (briefing, graph, quiz and leaderboard all appear as chat cards), and your belt, ideas and a **leaderboard** (this week / this factory) are on the right. Mastery is shown as dojo belts. Leaderboards moved into scope at the user's request. Demo data covers 5 Factories across 4 repos, merged with live watcher data.
+- Backend (Nov 29): FastAPI on the Sprite; Supabase Postgres reached only through the Sprites **Supabase connector** (PostgREST); schema by **Alembic** run from a dev machine; every table has RLS on. The page reads everything from the backend (no demo data). Repos are picked from the GitHub connector's public repos (no admin token).
+- Fetching (Nov 29): **periodic, not webhooks, no change alerts**. A GitHub Actions tick calls `/api/sync` every 15 min; Sensei fetches only when the frequency set in Settings (15 min, 1 h, 6 h, 1 day) is due. A "Fetch now" button is limited to once a minute.
 
 ## Not yet specified
 
@@ -43,6 +45,6 @@ Made while charting (Nov 28, before tickets existed):
 
 - Streaks and XP.
 - Real auth (GitHub login); onboarding-newcomer and manager-oversight audiences.
-- Posting the Digest to Slack and the weekly cron (post-MVP stretch).
+- Posting the Digest to Slack (post-MVP stretch). Webhooks and change alerts (the user ruled them out: Sensei is periodic).
 - Whole-codebase structural graph (tree-sitter): Understand-Anything's territory.
 - Pinecone semantic retrieval (post-MVP stretch).
