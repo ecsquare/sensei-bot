@@ -33,6 +33,8 @@ Made while charting (Nov 28, before tickets existed):
 - Interface (Nov 29, user feedback): **one chat-first page**. People on the left switch which Factory you're looking at, the chat with Sensei is in the middle (briefing, graph, quiz and leaderboard all appear as chat cards), and your belt, ideas and a **leaderboard** (this week / this factory) are on the right. Mastery is shown as dojo belts. Leaderboards moved into scope at the user's request. Demo data covers 5 Factories across 4 repos, merged with live watcher data.
 - Backend (Nov 29): FastAPI on the Sprite; Supabase Postgres reached only through the Sprites **Supabase connector** (PostgREST); schema by **Alembic** run from a dev machine; every table has RLS on. The page reads everything from the backend (no demo data). Repos are picked from the GitHub connector's public repos (no admin token).
 - Fetching (Nov 29): **periodic, not webhooks, no change alerts**. An **in-process scheduler** in the backend checks once a minute and fetches when the frequency set in Settings (15 min, 1 h, 6 h, 1 day) is due. It **does not keep the Sprite awake** (user decision): while asleep nothing runs, and it catches up within a minute of waking because the last fetch time lives in Supabase. GitHub Actions was dropped (account billing lock). A "Fetch now" button is limited to once a minute.
+- Digest inputs (Nov 29): **no code**. Claude reads only the PR title, description, commit messages and changed file names (paths only), to keep token use low. Diffs can be added later if digests come out thin.
+- Idea scope (Nov 29): **per repo**. `ideas.repo` plus `unique(repo, key)`; colleagues in one repo share ideas, and removing a repo removes its ideas.
 
 ## Not yet specified
 
