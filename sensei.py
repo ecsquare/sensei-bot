@@ -114,10 +114,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, "text/plain", "not found")
 
     def send(self, code, ctype, body):
+        data = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))  # the Sprite proxy keeps connections open
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(data)
 
 
 if __name__ == "__main__":
