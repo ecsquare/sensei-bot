@@ -16,7 +16,9 @@ Sensei reads each one, explains it in plain words, **draws what changed**, and *
 
 </div>
 
-<!-- DEMO VIDEO: replace this comment with the uploaded github.com/user-attachments/... video link -->
+<p align="center"><b>🎬 2-minute demo</b>, recorded on the live app</p>
+
+https://github.com/user-attachments/assets/ca465aa3-9636-4f9d-a1f9-28e1d0918e92
 
 ---
 
@@ -34,6 +36,8 @@ Developers now drive **agent factories**: Claude, Codex, Cursor and Copilot writ
 | **Runs on a Sprite** | The whole app (FastAPI backend, scheduler, page) runs as a service on the Fly.io Sprite `sensei`, served at **https://sensei-blv2m.sprites.app**. Digests run with **Claude Code**, which comes preinstalled on every Sprite. |
 | **Uses at least one Sprites connector** | **Two.** The **GitHub connector** (OAuth) lists your repos and reads merged pull requests. The **Supabase connector** (secret key) stores everything in Postgres. Neither credential ever touches the code or the Sprite's disk: the gateway injects them. |
 | **Built during Hacksgiving week** | The repo was created on Nov 26 with an empty README; all of Sensei was built on Nov 28–29, as the commit history shows. |
+
+<p align="center"><img src="docs/sensei-change-map.gif" alt="A change map in Sensei: the Before and After of a pull request, with a flow played step by step" width="640"></p>
 
 ## ✨ What you can do
 
