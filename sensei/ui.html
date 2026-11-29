@@ -628,9 +628,10 @@ function renderChips() {
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
 document.getElementById("form").onsubmit = async e => {  // before joining, the composer takes your name
-  e.preventDefault(); const i = document.getElementById("input");
-  if (!me) { if (await join(i.value)) i.value = ""; return; }
-  send(i.value); i.value = "";
+  e.preventDefault(); const i = document.getElementById("input"), text = i.value;
+  i.value = "";  // clear now: joining takes a moment and you may already be typing the next message
+  if (!me) { if (!(await join(text))) i.value = text; return; }
+  send(text);
 };
 
 /* ============ side panes ============ */
