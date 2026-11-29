@@ -22,6 +22,11 @@ the edge.
 | adds something new | **After only**: the new parts and how they plug into the old ones |
 | refactors without changing behaviour | **After only**, and say in one flow note that behaviour is unchanged `=` |
 
+A change that users or callers can observe (a different response, a new rule, a closed hole) deserves a
+Before and After even when only one file changed: draw the path a request takes, and let the flow notes
+carry the difference, e.g. `GET /1, /2, /3 → read every note ✗` before, `random id → can't guess ✓` after.
+Return no parts only when nothing observable changed, such as docs or formatting.
+
 ## Parts
 
 - One node per part the change touches or the reader must know about: a module, file group, endpoint,
@@ -69,4 +74,4 @@ expired? n/a                    expired → 404 =
 - Say what the change does today, not what names suggest.
 - Fewer parts and one clear flow beat a complete inventory. The reader should see the change at a
   glance and play one flow to understand it.
-- If the text doesn't support a map (a one-line docs PR), return no parts and say why in one line.
+- If nothing observable changed (a docs or formatting PR), return no parts and say why in one line.
