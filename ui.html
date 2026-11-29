@@ -11,15 +11,15 @@
 <style>
 :root {
   --rail: #ececea; --paper: #f6f6f5; --surface: #ffffff; --ink: #18181a; --muted: #66666b; --line: #e2e2df; --hover: #e2e2df;
-  --accent: #18181a; --accent-ink: #ffffff; --hanko: #c8452c; --hanko-soft: #f8e5e0; --gold: #d9a21b;
+  --accent: #18181a; --accent-ink: #ffffff; --s-shipped: #7a5ccc; --s-known: #2f8a50; --hanko: #c8452c; --hanko-soft: #f8e5e0; --gold: #d9a21b;
   --belt-white: #f3f3ef; --belt-yellow: #f2c230; --belt-green: #3e9b57; --belt-blue: #2f6fd6; --belt-brown: #7a4e2d; --belt-black: #15161a;
   --claude: #c46a4a; --codex: #128a6c; --copilot: #6e40c9; --cursor: #6b7280; --human: #9d9da3;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
+  :root:not([data-theme="light"]) { --s-shipped: #9a82e0; --s-known: #3f9e62; --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
 }
-:root[data-theme="dark"] { --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
+:root[data-theme="dark"] { --s-shipped: #9a82e0; --s-known: #3f9e62; --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { background: var(--paper); color: var(--ink); font: 15px/1.55 "IBM Plex Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden; }
@@ -118,6 +118,21 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .tabs button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 5px; font-size: 13px; }
 .tabs button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0002; }
 .scrim { display: none; }
+.chart { position: relative; margin-top: 6px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .axis { font-size: 11px; fill: var(--muted); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .hit { fill: transparent; cursor: crosshair; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin: 6px 0 2px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12.5px; padding: 6px 9px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); opacity: 0; transition: opacity .1s; }
+.stat { display: flex; gap: 22px; flex-wrap: wrap; margin: 4px 0 6px; }
+.stat b { display: block; font-family: "Zen Kaku Gothic New"; font-size: 26px; font-weight: 900; line-height: 1.1; color: var(--ink); }
+.stat span { font-size: 13px; color: var(--muted); }
+details.table summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 8px; }
+details.table table { border-collapse: collapse; font-size: 13px; margin-top: 6px; width: 100%; }
+details.table td, details.table th { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+details.table th:first-child, details.table td:first-child { text-align: left; }
 dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 0; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
 dialog::backdrop { background: #0008; }
 .dlg { padding: 22px 24px; display: flex; flex-direction: column; gap: 22px; }
@@ -441,6 +456,77 @@ async function answer(q) {
   say(`<p>${hits.length > 1 ? `${hits.length} changes are relevant` : "One change is relevant"}${ideas.length ? `, tied together by <b>${ideas.map(esc).join("</b>, <b>")}</b>` : ""}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}.` : ""}</p>${hits.map(changeRow).join("")}`);
 }
 
+/* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
+function gapSeries(o) {
+  const days = 7, ideas = Object.values(NODES).filter(n => !o || n.owner === o).map(n => n.id), out = [];
+  const end0 = new Date(); end0.setHours(23, 59, 59, 999);
+  for (let i = days - 1; i >= 0; i--) {
+    const t = Math.min(Date.now(), +end0 - i * D), dayStart = +end0 - (i + 1) * D;
+    const touching = id => DELIVERABLES.filter(d => d.nodes.includes(id) && +new Date(d.merged_at) <= t);
+    const shippedIds = ideas.filter(id => touching(id).length);
+    const known = shippedIds.filter(id => mastery[id] && mastery[id] <= t && mastery[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
+    const changes = DELIVERABLES.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
+    out.push({ date: new Date(t), shipped: shippedIds.length, known, changes });
+  }
+  return out;
+}
+const dayLabel = d => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+function gapChart(series) {
+  const W = 640, H = 220, L = 34, R = 92, T = 12, B = 26, n = series.length;
+  const max = Math.max(4, ...series.map(p => p.shipped)), x = i => L + i * (W - L - R) / (n - 1), y = v => T + (H - T - B) * (1 - v / max);
+  const line = k => series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
+  const area = series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.shipped).toFixed(1)}`).join("") + series.slice().reverse().map((p, j) => `L${x(n - 1 - j).toFixed(1)},${y(p.known).toFixed(1)}`).join("") + "Z";
+  const ticks = [0, Math.round(max / 2), max], last = series[n - 1];
+  const pid = "hatch" + Math.random().toString(36).slice(2, 7);
+  return `<div class="legend"><span><i style="background:var(--s-shipped)"></i>Ideas shipped</span><span><i style="background:var(--s-known)"></i>Ideas you understand</span><span><i style="background:repeating-linear-gradient(45deg,var(--s-shipped) 0 2px,transparent 2px 5px);height:10px;opacity:.6"></i>Your gap</span></div>
+  <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ideas shipped versus ideas you understand over ${n} days. Today: ${last.shipped} shipped, ${last.known} understood.">
+    <defs><pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="var(--s-shipped)" opacity=".35"/></pattern></defs>
+    ${ticks.map(t => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join("")}
+    ${series.map((p, i) => `<text class="axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(dayLabel(p.date))}</text>`).join("")}
+    <path d="${area}" fill="url(#${pid})"/>
+    <path d="${line("shipped")}" fill="none" stroke="var(--s-shipped)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${line("known")}" fill="none" stroke="var(--s-known)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(n - 1)}" cy="${y(last.shipped)}" r="4" fill="var(--s-shipped)" stroke="var(--surface)" stroke-width="2"/><circle cx="${x(n - 1)}" cy="${y(last.known)}" r="4" fill="var(--s-known)" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${x(n - 1) + 10}" y="${y(last.shipped) + 4}" font-size="12" fill="var(--ink)">${last.shipped} shipped</text>
+    <text x="${x(n - 1) + 10}" y="${Math.max(y(last.known) + 4, y(last.shipped) + 20)}" font-size="12" fill="var(--ink)">${last.known} known</text>
+    <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="3 3" opacity="0"/>
+    ${series.map((p, i) => `<rect class="hit" data-i="${i}" data-y="${y(p.shipped).toFixed(1)}" x="${x(i) - (W - L - R) / (n - 1) / 2}" y="${T}" width="${(W - L - R) / (n - 1)}" height="${H - T - B}"/>`).join("")}
+  </svg><div class="tip"></div></div>`;
+}
+function speedChart(series) {
+  const W = 640, H = 96, L = 34, R = 92, T = 8, B = 22, n = series.length, max = Math.max(2, ...series.map(p => p.changes));
+  const step = (W - L - R) / (n - 1), bw = Math.min(28, step * 0.55), y = v => T + (H - T - B) * (1 - v / max), base = H - B;
+  const bar = (cx, v) => { if (!v) return ""; const top = y(v), r = Math.min(4, (base - top) / 2), l = cx - bw / 2, rr = cx + bw / 2;
+    return `<path d="M${l},${base}V${top + r}Q${l},${top} ${l + r},${top}H${rr - r}Q${rr},${top} ${rr},${top + r}V${base}Z" fill="var(--muted)"/>`; };
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Changes shipped per day">
+    <line class="grid" x1="${L}" x2="${W - R}" y1="${base}" y2="${base}"/>
+    ${series.map((p, i) => bar(L + i * step, p.changes)).join("")}
+    ${series.map((p, i) => p.changes ? `<text x="${L + i * step}" y="${y(p.changes) - 4}" font-size="11" fill="var(--muted)" text-anchor="middle">${p.changes}</text>` : "").join("")}
+    ${series.map((p, i) => `<text class="axis" x="${L + i * step}" y="${H - 6}" text-anchor="middle">${esc(dayLabel(p.date))}</text>`).join("")}
+  </svg></div>`;
+}
+async function gapCard() {
+  await think(400);
+  const s = gapSeries(scope), first = s[0], last = s[s.length - 1], gap = last.shipped - last.known, grew = gap - (first.shipped - first.known);
+  const week = s.reduce((a, p) => a + p.changes, 0), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
+  const verdict = shippedWeek > learned ? `${scope ? esc(firstName(scope)) + "'s factory" : "Your team"} ships ideas faster than you learn them.` : "You're learning as fast as they ship.";
+  const b = say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3>
+    <div class="stat"><div><b>${gap}</b><span>ideas you don't know yet</span></div><div><b>${grew > 0 ? "+" : ""}${grew}</b><span>gap change this week</span></div><div><b>${week}</b><span>changes shipped this week</span></div></div>
+    <p class="small">${verdict} ${gap ? `A quiz on ${scope ? "this factory" : "the factory you know least"} closes it fastest.` : ""}</p>
+    ${gapChart(s)}
+    <h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}
+    <details class="table"><summary>Show as a table</summary><table><tr><th>Day</th><th>Changes</th><th>Ideas shipped</th><th>You understand</th><th>Gap</th></tr>${s.map(p => `<tr><td>${esc(dayLabel(p.date))}</td><td>${p.changes}</td><td>${p.shipped}</td><td>${p.known}</td><td>${p.shipped - p.known}</td></tr>`).join("")}</table></details>`);
+  const chart = b.querySelector(".chart"), tip = chart.querySelector(".tip"), cross = chart.querySelector(".cross"), svg = chart.querySelector("svg");
+  chart.querySelectorAll(".hit").forEach(h => {
+    const show = () => { const p = s[+h.dataset.i], bx = h.getBBox(), cx = bx.x + bx.width / 2, k = svg.getBoundingClientRect().width / 640;
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", 1);
+      tip.innerHTML = `<b>${esc(dayLabel(p.date))}</b><br>${p.shipped} shipped, ${p.known} understood<br>Gap ${p.shipped - p.known}, ${p.changes} change${p.changes === 1 ? "" : "s"} that day`;
+      tip.style.left = `${cx * k}px`; tip.style.top = `${(+h.dataset.y - 10) * k}px`; tip.style.opacity = 1; };
+    h.addEventListener("mouseenter", show); h.addEventListener("click", show);
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); });
+}
+
 /* ============ quiz, inside the chat ============ */
 async function startQuiz() {
   const o = scope && QUIZZES[scope] ? scope : owners().filter(x => QUIZZES[x]).sort((a, b) => factoryMastery(a).pct - factoryMastery(b).pct)[0];
@@ -495,6 +581,7 @@ async function send(text) {
   say(esc(text), "me");
   const t = text.toLowerCase();
   if (/quiz|test me|train|dojo/.test(t)) return startQuiz();
+  if (/gap|behind|speed|pace|keep up|falling/.test(t)) return gapCard();
   if (/leader|rank|board|score/.test(t)) return leaderboardCard();
   if (/graph|map|connect/.test(t) && !/tell me about/.test(t)) return graphCard();
   if (/risk|worry|danger/.test(t)) return risks();
@@ -503,7 +590,7 @@ async function send(text) {
 }
 function renderChips() {
   const who = scope ? `${firstName(scope)}'s` : "a";
-  const chips = [["Catch me up", "Catch me up"], [`Quiz me on ${who} factory`, "Quiz me"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
+  const chips = [["Catch me up", "Catch me up"], [`Quiz me on ${who} factory`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
   document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" ${quiz ? "disabled" : ""} data-msg="${esc(msg)}">${esc(label)}</button>`).join("");
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
@@ -522,7 +609,7 @@ function renderSides() {
   const f = boardTab === "factory" && scope ? scope : null, pct = scope ? factoryMastery(scope).pct : overallPct();
   const ideas = scope ? factoryNodes(scope) : [];
   document.getElementById("context").innerHTML = `
-    <section><h2>${scope ? `Your belt on ${esc(firstName(scope))}'s factory` : "Your overall belt"}</h2>${beltSVG(pct)}<p class="small muted" style="margin-top:6px">${cap(beltFor(pct).name)} belt, ${pct}% understood${beltFor(pct).next ? `. ${cap(beltFor(pct).next)} at ${BELTS.find(b => b[0] === beltFor(pct).next)[1]}%.` : "."}</p></section>
+    <section><h2>${scope ? `Your belt on ${esc(firstName(scope))}'s factory` : "Your overall belt"}</h2>${beltSVG(pct)}<p class="small" style="margin-top:10px">${(() => { const g = gapSeries(scope), a = g[0], z = g[g.length - 1], gap = z.shipped - z.known, d = gap - (a.shipped - a.known); return `<b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a>`; })()}</p><p class="small muted">${cap(beltFor(pct).name)} belt, ${pct}% understood${beltFor(pct).next ? `. ${cap(beltFor(pct).next)} at ${BELTS.find(b => b[0] === beltFor(pct).next)[1]}%.` : "."}</p></section>
     ${scope ? `<section><h2>Ideas to know</h2><ul class="ideas">${ideas.map(n => { const s = nodeState(n.id); return `<li class="${s}">${esc(n.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
     <section><h2>Leaderboard</h2>${scope ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
       <ol class="board">${boardRows(ranking(f), f)}</ol></section>`;
