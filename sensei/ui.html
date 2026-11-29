@@ -68,6 +68,7 @@ button { font: inherit; cursor: pointer; color: inherit; }
 .change { border-top: 1px solid var(--line); padding: 12px 0 4px; display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; }
 .change .face { width: 30px; height: 30px; font-size: 12px; }
 .change a.title { font-weight: 600; text-decoration: none; } .change a.title:hover { text-decoration: underline; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .when { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .agent { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 500; }
 .agent i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
@@ -190,128 +191,38 @@ dialog::backdrop { background: #0008; }
     <div class="err" id="repoerr" role="alert"></div></section>
   <section id="tokenbox" hidden><h3>Admin token</h3><p class="small muted">Changing repos needs the admin token set on the Sprite. It's kept in this browser only.</p><input type="password" id="token" aria-label="Admin token" autocomplete="off"></section>
   <section><h3>Appearance</h3><div class="seg" role="group" aria-label="Theme"><button data-theme-opt="system">System</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div></section>
-  <section><h3>Demo data</h3><p class="small muted">The acme repos and their colleagues are sample data so the demo has a full team.</p></section>
 </div></dialog>
 <div class="scrim" onclick="document.body.classList.remove('show-people','show-context')"></div>
 
 <script>
-/* ============ demo data (stands in until the distill step produces it) ============ */
-const H = 3600e3, D = 24 * H, now = Date.now();
-const COLLEAGUES = {
-  amira: { name: "Amira Haddad", focus: "Payments", color: "#2f6fd6" },
-  jonas: { name: "Jonas Weber", focus: "Web app", color: "#128a6c" },
-  priya: { name: "Priya Nair", focus: "Infrastructure", color: "#6e40c9" },
-  tom: { name: "Tom Okafor", focus: "Notifications", color: "#b8641e" },
-  ecsquare: { name: "ecsquare", focus: "Link shortener", color: "#1e2f5c", avatar: "https://github.com/ecsquare.png?size=80", live: true },
-};
-const REPOS = ["acme/checkout-api", "acme/web-app", "acme/platform-infra", "ecsquare/sensei-demo-factory"];
-const AGENTS = { claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", human: "Written by hand" };
+/* ============ state: everything comes from /api/state (Supabase via the backend) ============ */
+const H = 3600e3, D = 24 * H;
+const AGENTS = { claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", devin: "Devin", human: "Written by hand" };
+let S = { repos: [], deliverables: [], colleagues: [], ideas: [], learners: [], mastery: [], points: [] };
+let COLLEAGUES = {}, IDEAS = {}, loaded = false;
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+let me = load("sensei.learner", null);    // {id, name}; the learner row lives in Supabase
+let lastSeen = load("sensei.lastSeen", 0);
 
-// concept/decision nodes: id -> {name, kind, owner}
-const NODES = {};
-const node = (id, name, kind, owner) => (name && (NODES[id] = { id, name, kind, owner }), id);
+function ingest(r) {
+  S = r; COLLEAGUES = Object.fromEntries(r.colleagues.map(c => [c.login, c])); IDEAS = Object.fromEntries(r.ideas.map(i => [i.id, i]));
+  if (me && !r.learners.some(l => l.id === me.id)) { me = null; store("sensei.learner", null); }
+}
 
-const DELIVERABLES = [];
-function ship(o) { DELIVERABLES.push({ files: [], risks: [], nodes: [], ...o, merged_at: new Date(now - o.ago).toISOString() }); }
-
-ship({ repo: "acme/checkout-api", number: 412, owner: "amira", agent: "claude", ago: 3 * H, additions: 186, deletions: 40, title: "Make payment capture idempotent",
-  summary: "Retried capture calls could charge a customer twice. Captures now carry an idempotency key stored for 24 hours.",
-  nodes: [node("c:idem", "Idempotency keys", "concept", "amira"), node("d:idem24", "Keep idempotency keys for 24 hours", "decision", "amira")],
-  risks: ["Keys live in Redis only, so a Redis flush re-opens double charges"], files: ["payments/capture.py", "payments/keys.py"] });
-ship({ repo: "acme/checkout-api", number: 409, owner: "amira", agent: "codex", ago: 1.2 * D, additions: 92, deletions: 15, title: "Retry webhook deliveries with backoff",
-  summary: "Partner webhooks failed silently on timeouts. Deliveries now retry with exponential backoff, five attempts at most.",
-  nodes: [node("c:retry", "Retry policy", "concept", "amira"), node("d:retry5", "Cap webhook retries at five", "decision", "amira")],
-  risks: ["No dead-letter queue: the sixth failure is only logged"], files: ["webhooks/sender.py"] });
-ship({ repo: "acme/checkout-api", number: 401, owner: "amira", agent: "claude", ago: 4 * D, additions: 240, deletions: 120, title: "Split refunds out of the payments module",
-  summary: "Refund logic moved to its own module so partial refunds can reuse capture validation.",
-  nodes: [node("c:refunds", "Partial refunds", "concept", "amira"), node("c:idem")], files: ["refunds/service.py", "payments/capture.py"] });
-ship({ repo: "acme/web-app", number: 1288, owner: "jonas", agent: "cursor", ago: 6 * H, additions: 310, deletions: 210, title: "Move checkout form to server actions",
-  summary: "The checkout form posted to a bespoke API route. It now uses server actions, removing 200 lines of client fetch code.",
-  nodes: [node("c:actions", "Server actions", "concept", "jonas"), node("d:noroute", "Delete the /api/checkout route", "decision", "jonas")],
-  risks: ["Old mobile app versions still call /api/checkout"], files: ["app/checkout/form.tsx", "app/api/checkout/route.ts"] });
-ship({ repo: "acme/web-app", number: 1281, owner: "jonas", agent: "claude", ago: 2 * D, additions: 75, deletions: 8, title: "Show retry state on failed payments",
-  summary: "Customers now see when a payment is being retried instead of a generic error, using the webhook retry status.",
-  nodes: [node("c:retry"), node("d:retryui", "Surface retry state to customers", "decision", "jonas")], files: ["app/checkout/status.tsx"] });
-ship({ repo: "acme/web-app", number: 1270, owner: "jonas", agent: "human", ago: 5 * D, additions: 30, deletions: 30, title: "Rename cart events for analytics",
-  summary: "Cart events renamed to match the analytics naming guide.", nodes: [node("c:events", "Analytics event names", "concept", "jonas")], files: ["lib/analytics.ts"] });
-ship({ repo: "acme/platform-infra", number: 77, owner: "priya", agent: "copilot", ago: 9 * H, additions: 140, deletions: 22, title: "Add Redis persistence for the payments cluster",
-  summary: "The payments Redis had no persistence. AOF is now on with fsync every second.",
-  nodes: [node("c:redis", "Redis persistence", "concept", "priya"), node("d:aof", "Use AOF with fsync every second", "decision", "priya"), node("c:idem")],
-  risks: ["Up to one second of keys can still be lost on a crash"], files: ["redis/payments.tf"] });
-ship({ repo: "acme/platform-infra", number: 74, owner: "priya", agent: "claude", ago: 3 * D, additions: 60, deletions: 12, title: "Alert on webhook retry exhaustion",
-  summary: "A new alert fires when any webhook hits its last retry, covering the missing dead-letter queue.",
-  nodes: [node("c:retry"), node("d:alert", "Alert instead of building a dead-letter queue", "decision", "priya")], files: ["alerts/webhooks.yaml"] });
-ship({ repo: "acme/checkout-api", number: 398, owner: "tom", agent: "codex", ago: 1.5 * D, additions: 120, deletions: 5, title: "Send receipt emails after capture",
-  summary: "Receipts are now sent once a capture succeeds, reusing the idempotency key so retries never send two emails.",
-  nodes: [node("c:receipts", "Receipt emails", "concept", "tom"), node("c:idem"), node("d:afterCapture", "Send receipts only after capture", "decision", "tom")],
-  risks: ["Email provider outages are not retried"], files: ["notifications/receipts.py"] });
-// the live demo repo: real PRs, enriched as the distill step will
-const LIVE = "ecsquare/sensei-demo-factory";
-const liveNodes = {
-  1: [node("c:persist", "Link persistence", "concept", "ecsquare"), node("d:json", "Store links in a JSON file, not SQLite", "decision", "ecsquare"), node("d:atomic", "Write atomically with a temp file", "decision", "ecsquare")],
-  2: [node("c:expiry", "Link expiry", "concept", "ecsquare"), node("d:ttl30", "Cap link lifetime at 30 days", "decision", "ecsquare"), node("d:404", "Answer 404, not 410, for expired links", "decision", "ecsquare")],
-  3: [node("c:validation", "URL validation", "concept", "ecsquare"), node("d:schemes", "Only allow http and https links", "decision", "ecsquare"), node("c:expiry")],
-  4: [node("c:expiry"), node("d:purge", "Purge expired links at startup", "decision", "ecsquare")],
-};
-const liveSeed = [
-  [1, "Persist short links across restarts", 26 * H, 14, 1, "Links lived only in memory and vanished on restart. They are now saved to links.json.", ["Every new link rewrites the whole file"], ["shortener.py", ".gitignore"]],
-  [2, "Add optional link expiry", 25.5 * H, 9, 4, "Links can now expire after a chosen number of seconds.", ["Links saved before this change crash the redirect"], ["shortener.py"]],
-  [3, "Validate URLs and fix legacy entries crash", 25 * H, 11, 1, "Only http and https links are accepted, and old saved links no longer crash.", ["No rate limit on creating links"], ["shortener.py"]],
-  [4, "Purge expired links on startup", 24 * H, 11, 0, "Expired links are removed when the shortener starts, so the file stops growing.", ["A long-running process keeps expired links until restart"], ["shortener.py"]],
-];
-for (const [n, title, ago, add, del, summary, risks, files] of liveSeed)
-  ship({ repo: LIVE, number: n, owner: "ecsquare", agent: "claude", ago, additions: add, deletions: del, title, summary, risks, files, nodes: liveNodes[n], url: `https://github.com/${LIVE}/pull/${n}` });
-DELIVERABLES.forEach(d => d.url ??= `https://github.com/${d.repo}/pull/${d.number}`);
-
-const QUIZZES = {
-  ecsquare: [
-    { node: "d:json", kind: "Why", q: "Why did the agent store links in a JSON file instead of SQLite?", options: ["SQLite cannot run on a Sprite", "The dataset is tiny and a single file keeps the shortener free of dependencies and schemas", "JSON is faster than SQLite for lookups", "The reviewer asked for it"], answer: 1, cite: 1 },
-    { node: "d:atomic", kind: "Why", q: "What problem does writing to a temp file and swapping it in solve?", options: ["Two servers writing at once", "A crash halfway through a write leaving a corrupted file", "Slow writes on large files", "Links expiring too early"], answer: 1, cite: 1 },
-    { node: "c:expiry", kind: "How it connects", q: "Which later change fixed a crash introduced by link expiry?", options: ["Persist short links across restarts", "Validate URLs and fix legacy entries crash", "Purge expired links on startup", "None, it is still open"], answer: 1, cite: 3 },
-    { node: "d:schemes", kind: "Risk", q: "Why are javascript: links now rejected?", options: ["They are too long", "They break the JSON file", "A short link to javascript: would run code in the visitor's browser", "Browsers refuse to redirect to them anyway"], answer: 2, cite: 3 },
-    { node: "d:purge", kind: "Risk", q: "Expired links are purged at startup. What risk remains?", options: ["Purging deletes valid links", "A long-running process keeps expired links in memory until it restarts", "The purge runs on every request", "Nothing, the file can no longer grow"], answer: 1, cite: 4 },
-  ],
-  amira: [
-    { node: "d:idem24", kind: "Why", q: "Why do payment captures now carry an idempotency key?", options: ["To speed up captures", "So a retried capture cannot charge the customer twice", "To group captures by customer", "Because the card network requires it"], answer: 1, cite: 412 },
-    { node: "c:retry", kind: "How it connects", q: "Which colleague's change covers the missing dead-letter queue for webhooks?", options: ["Jonas: retry state in the checkout UI", "Priya: alert on webhook retry exhaustion", "Tom: receipt emails after capture", "Nobody's yet"], answer: 1, cite: 74 },
-    { node: "c:idem", kind: "Risk", q: "Idempotency keys live in Redis. What would bring double charges back?", options: ["A Redis flush or crash losing the keys", "A slow network", "Two refunds at once", "A schema migration"], answer: 0, cite: 412 },
-  ],
-  jonas: [
-    { node: "d:noroute", kind: "Risk", q: "Removing /api/checkout is risky for whom?", options: ["Server actions users", "Old mobile app versions that still call the route", "The analytics team", "Nobody, the route was unused"], answer: 1, cite: 1288 },
-    { node: "d:retryui", kind: "How it connects", q: "The retry state shown to customers comes from which other change?", options: ["Amira's webhook retries with backoff", "Priya's Redis persistence", "Tom's receipt emails", "It is computed in the browser"], answer: 0, cite: 409 },
-  ],
-  priya: [
-    { node: "d:aof", kind: "Why", q: "Why was Redis persistence added to the payments cluster?", options: ["To cut costs", "Idempotency keys must survive a restart or double charges return", "To speed up reads", "For compliance logs"], answer: 1, cite: 77 },
-    { node: "d:alert", kind: "Why", q: "Why an alert rather than a dead-letter queue?", options: ["Queues are not supported", "It covers the gap now, with far less to build and run", "Alerts are more reliable", "The queue already exists"], answer: 1, cite: 74 },
-  ],
-  tom: [
-    { node: "d:afterCapture", kind: "Why", q: "Why can a retried capture never send two receipts?", options: ["Emails are deduplicated by the provider", "Receipts reuse the capture's idempotency key", "Receipts are sent once a day", "Retries skip emails"], answer: 1, cite: 398 },
-  ],
-};
-const EXPLAIN = {
-  ecsquare: { prompt: "In your own words: what happens to a link saved before expiry existed, and why doesn't it crash anymore?", keywords: ["string", "legacy", "old", "never expire", "tolerant", "dict", "expires"], cite: 3 },
-  amira: { prompt: "Explain how a duplicate capture is stopped, from the retry to the response.", keywords: ["key", "idempot", "redis", "24", "same", "stored"], cite: 412 },
-  jonas: { prompt: "Explain what changed in how the checkout form submits.", keywords: ["server action", "route", "fetch", "api"], cite: 1288 },
-  priya: { prompt: "Explain what AOF with fsync every second protects, and what it doesn't.", keywords: ["second", "crash", "keys", "lose", "restart"], cite: 77 },
-  tom: { prompt: "Explain when a receipt email is sent.", keywords: ["capture", "after", "key", "once"], cite: 398 },
-};
-
-/* ============ mastery: per viewer, decays when a newer Deliverable changes a node ============ */
-// ponytail: mastery lives in this browser; moves server-side with the quiz backend
-let mastery = { "c:idem": now - 2 * D, "d:idem24": now - 2 * H, "d:retry5": now - 20 * H, "c:refunds": now - 3 * D, "c:retry": now - 2.5 * D, "c:actions": now - 4 * H, "c:events": now - 4 * D, "c:redis": now - 5 * H, "d:aof": now - 5 * H };
-try { mastery = JSON.parse(localStorage.getItem("sensei.mastery.v2")) || mastery; } catch {}
-const saveMastery = () => { try { localStorage.setItem("sensei.mastery.v2", JSON.stringify(mastery)); } catch {} };
-const lastChanged = id => Math.max(0, ...DELIVERABLES.filter(d => d.nodes.includes(id)).map(d => +new Date(d.merged_at)));
-const nodeState = id => !mastery[id] ? "new" : mastery[id] >= lastChanged(id) ? "known" : "rusty";
-const factoryNodes = owner => Object.values(NODES).filter(n => n.owner === owner);
-function factoryMastery(owner) {
-  const ns = factoryNodes(owner), known = ns.filter(n => nodeState(n.id) === "known").length;
-  return { pct: ns.length ? Math.round(known / ns.length * 100) : 0, known, total: ns.length, rusty: ns.filter(n => nodeState(n.id) === "rusty").length };
+/* ============ mastery: decays when a newer Deliverable touches an idea ============ */
+const masteryOf = lid => { const m = {}; S.mastery.filter(x => x.learner_id === lid).forEach(x => m[x.idea_id] = +new Date(x.mastered_at)); return m; };
+const lastChanged = id => Math.max(0, ...S.deliverables.filter(d => d.idea_ids.includes(id)).map(d => +new Date(d.merged_at)));
+const nodeState = (id, m = masteryOf(me?.id)) => !m[id] ? "new" : m[id] >= lastChanged(id) ? "known" : "rusty";
+const factoryIdeas = o => S.ideas.filter(i => !o || i.owner === o);
+function factoryMastery(o, lid = me?.id) {
+  const ideas = factoryIdeas(o), m = masteryOf(lid), known = ideas.filter(i => nodeState(i.id, m) === "known").length;
+  return { pct: ideas.length ? Math.round(known / ideas.length * 100) : null, known, total: ideas.length, rusty: ideas.filter(i => nodeState(i.id, m) === "rusty").length };
 }
 const BELTS = [["white", 0], ["yellow", 20], ["green", 40], ["blue", 60], ["brown", 80], ["black", 95]];
 function beltFor(pct) {
   let i = BELTS.length - 1; while (BELTS[i][1] > pct) i--;
-  const next = BELTS[i + 1], stripes = next ? Math.min(4, Math.floor((pct - BELTS[i][1]) / ((next[1] - BELTS[i][1]) / 4) )) : 4;
+  const next = BELTS[i + 1], stripes = next ? Math.min(4, Math.floor((pct - BELTS[i][1]) / ((next[1] - BELTS[i][1]) / 4))) : 4;
   return { name: BELTS[i][0], stripes, next: next && next[0] };
 }
 function beltSVG(pct, label) {
@@ -324,46 +235,38 @@ function beltSVG(pct, label) {
     <rect x="89" y="10" width="22" height="28" rx="4" fill="${c}" stroke="#00000040"/></svg>`;
 }
 
-
 /* ============ helpers ============ */
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const md = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");  // PR text: escaped, then `code` spans
 function ago(t) { const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; }
-const nameOf = id => id === "you" ? "You" : (COLLEAGUES[id] || { name: id }).name;
+const nameOf = id => (COLLEAGUES[id]?.name) || id;
 const firstName = id => nameOf(id).split(" ")[0];
 const cap = s => s[0].toUpperCase() + s.slice(1);
-function face(id, size = 38) {
-  if (id === "you") return `<span class="face" style="width:${size}px;height:${size}px;background:var(--gold);color:#1a1300" aria-hidden="true">You</span>`;
-  const c = COLLEAGUES[id] || { name: id, color: "#5d6475" };
-  return c.avatar ? `<span class="face" style="width:${size}px;height:${size}px;background-image:url(${esc(c.avatar)})" aria-hidden="true"></span>`
-    : `<span class="face" style="width:${size}px;height:${size}px" aria-hidden="true">${esc(c.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span>`;
+function face(id, size = 38, learner = false) {
+  if (learner) return `<span class="face" style="width:${size}px;height:${size}px;${id === me?.id ? "background:var(--gold);color:#1a1300" : ""}" aria-hidden="true">${esc((S.learners.find(l => l.id === id)?.name || "?").slice(0, 2))}</span>`;
+  const c = COLLEAGUES[id];
+  return c?.avatar_url ? `<span class="face" style="width:${size}px;height:${size}px;background-image:url(${esc(c.avatar_url)}?size=80)" aria-hidden="true"></span>`
+    : `<span class="face" style="width:${size}px;height:${size}px" aria-hidden="true">${esc(nameOf(id).slice(0, 2))}</span>`;
 }
-const agentTag = a => `<span class="agent"><i style="background:var(--${a})"></i>${esc(AGENTS[a] || a)}</span>`;
-const sorted = () => [...DELIVERABLES].sort((a, b) => new Date(b.merged_at) - new Date(a.merged_at));
-const owners = () => Object.keys(COLLEAGUES).filter(o => DELIVERABLES.some(d => d.owner === o));
-const byNumber = (owner, n) => DELIVERABLES.find(d => d.owner === owner && d.number === n) || DELIVERABLES.find(d => d.number === n);
-const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-let lastSeen = load("sensei.lastSeen", Date.now() - 20 * H);
+const agentTag = a => `<span class="agent"><i style="background:var(--${AGENTS[a] ? a : "human"})"></i>${esc(AGENTS[a] || a || AGENTS.human)}</span>`;
+const owners = () => [...new Set(S.deliverables.map(d => d.owner))];
+const mine = () => S.deliverables.filter(d => !scope || d.owner === scope);
 const fresh = d => +new Date(d.merged_at) > lastSeen;
-const overallPct = () => Math.round(owners().reduce((s, o) => s + factoryMastery(o).pct, 0) / owners().length);
-
-/* ============ leaderboard (other learners are demo data) ============ */
-let bonus = load("sensei.bonus", 0);
-const LEARNERS = { priya: { week: 420, factory: { amira: 70, jonas: 55, tom: 60, ecsquare: 40 } }, amira: { week: 380, factory: { jonas: 45, priya: 80, tom: 75, ecsquare: 20 } },
-  jonas: { week: 260, factory: { amira: 50, priya: 35, tom: 30, ecsquare: 10 } }, tom: { week: 150, factory: { amira: 65, jonas: 20, priya: 25, ecsquare: 0 } } };
-const yourWeek = () => 200 + bonus;
-function ranking(factory) {
-  const rows = Object.entries(LEARNERS).filter(([id]) => id !== factory).map(([id, l]) => ({ id, score: factory ? l.factory[factory] ?? 0 : l.week }));
-  rows.push({ id: "you", score: factory ? factoryMastery(factory).pct : yourWeek() });
-  return rows.sort((a, b) => b.score - a.score);
-}
-const yourRank = f => ranking(f).findIndex(r => r.id === "you") + 1;
 const ordinal = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+const pctText = m => m.pct === null ? "Not read yet" : `${m.pct}% understood`;
+
+/* ============ leaderboard: real learners, real quiz points ============ */
+function ranking(factory) {
+  const rows = S.learners.map(l => ({ id: l.id, name: l.name, score: factory ? factoryMastery(factory, l.id).pct ?? 0
+    : S.points.filter(p => p.learner_id === l.id).reduce((s, p) => s + p.points, 0) }));
+  return rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+const yourRank = f => ranking(f).findIndex(r => r.id === me?.id) + 1;
+const boardRows = (rows, f) => rows.map((r, i) => `<li class="${r.id === me?.id ? "you" : ""}"><span class="pos">${i + 1}</span>${face(r.id, 30, true)}<span>${esc(r.id === me?.id ? `${r.name} (you)` : r.name)}</span><span class="pts">${r.score}${f ? "%" : " pts"}</span></li>`).join("");
+const boardEmpty = f => !S.learners.length ? "No one has joined yet." : !f && !S.points.length ? "No quiz answers this week yet. Points appear as people answer quizzes." : "";
 
 /* ============ state ============ */
-let scope = null;           // null = everyone, else a Factory owner id
-let boardTab = "week";
-let quiz = null;
+let scope = null, boardTab = "week", graphs = [];
 const stream = () => document.getElementById("stream");
 
 /* ============ chat primitives ============ */
@@ -371,101 +274,101 @@ function say(html, from = "sensei") {
   const el = document.createElement("div");
   el.className = `msg ${from === "me" ? "me" : ""}`;
   el.innerHTML = from === "me" ? `<div class="bubble">${html}</div>` : `<span class="sensei-face" aria-hidden="true">師</span><div class="bubble">${html}</div>`;
-  stream().appendChild(el);
-  stream().scrollTop = stream().scrollHeight;
+  stream().appendChild(el); stream().scrollTop = stream().scrollHeight;
   return el.querySelector(".bubble");
 }
-async function think(ms = 450) {
+async function think(ms = 350) {
   const t = say(`<span class="typing" aria-label="Sensei is thinking"><span></span><span></span><span></span></span>`);
   await new Promise(r => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms));
   t.closest(".msg").remove();
 }
 function changeRow(d) {
   return `<div class="change">${face(d.owner, 30)}<div><a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
-    <div class="small muted">${esc(firstName(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
-    <p class="small" style="margin:4px 0 0">${esc(d.summary)}</p>
-    <div class="tags">${d.nodes.map(id => `<span class="tag ${nodeState(id) === "known" ? "known" : ""}">${esc(NODES[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${esc(r)}</span>`).join("")}</div></div>
+    <div class="small muted">${esc(nameOf(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
+    ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : ""}
+    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${md(r)}</span>`).join("")}</div></div>
     <span class="when">${ago(d.merged_at)}</span></div>`;
 }
+const notRead = `Ideas, quizzes and belts appear once Sensei has read these changes.`;
 
 /* ============ what Sensei can do ============ */
 async function briefing() {
   await think();
-  const ds = sorted().filter(d => !scope || d.owner === scope), news = ds.filter(fresh);
+  const ds = mine(), news = ds.filter(fresh);
+  if (!S.repos.length) return say(`<h3>Sensei isn't watching any repos yet</h3><p>Open Settings and add the repos your colleagues' agents ship into.</p><button class="btn" onclick="openSettings()">Open settings</button>`);
+  if (!ds.length) return say(`<h3>Nothing merged yet</h3><p>Sensei is watching ${S.repos.map(esc).join(", ")} and will brief you as soon as a pull request merges.</p>`);
+  const m = factoryMastery(scope), repos = [...new Set(ds.map(d => d.repo))];
   const intro = scope
-    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} changes across ${new Set(ds.map(d => d.repo)).size} repo${new Set(ds.map(d => d.repo)).size > 1 ? "s" : ""}. You hold a <b>${beltFor(factoryMastery(scope).pct).name} belt</b> here, ${factoryMastery(scope).pct}% understood.${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
-    : `<h3>${news.length ? `${news.length} changes landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleagues ship with agents across ${REPOS.length} repos. You understand ${overallPct()}% of it and rank ${ordinal(yourRank())} on the team this week.</p>`;
-  say(intro + (news.length ? news : ds).slice(0, 4).map(changeRow).join(""));
+    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} change${ds.length === 1 ? "" : "s"} across ${repos.length} repo${repos.length > 1 ? "s" : ""}. ${m.pct === null ? notRead : `You hold a <b>${beltFor(m.pct).name} belt</b> here, ${m.pct}% understood.`}${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
+    : `<h3>${news.length ? `${news.length} change${news.length === 1 ? "" : "s"} landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleague${owners().length === 1 ? "" : "s"} shipping with agents across ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}.${m.pct === null ? ` ${notRead}` : ` You understand ${m.pct}% of it.`}</p>`;
+  say(intro + (news.length ? news : ds).slice(0, 4).map(changeRow).join("") + (news.length ? `<button class="btn" style="margin-top:10px" onclick="markSeen()">Mark as seen</button>` : ""));
 }
+function markSeen() { lastSeen = Date.now(); store("sensei.lastSeen", lastSeen); renderSides(); say(`<p>Marked everything as seen.</p>`); }
 async function risks() {
   await think();
-  const ds = sorted().filter(d => (!scope || d.owner === scope) && d.risks.length).slice(0, 5);
-  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0])}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks flagged.</p>"}`);
+  const ds = mine().filter(d => d.risks.length).slice(0, 6);
+  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0])}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks are flagged in these pull requests.</p>"}`);
 }
 async function leaderboardCard() {
-  await think(300);
-  const f = scope, rows = ranking(f);
-  say(`<h3>${f ? `Who understands ${esc(firstName(f))}'s factory best` : "Team leaderboard this week"}</h3><ol class="board">${boardRows(rows, f)}</ol>
-    <p class="small muted" style="margin-top:8px">${f ? "Ranked by how much of the factory each person understands." : "Points come from quiz answers. Ideas that change need relearning to keep their points."}</p>`);
+  await think(250);
+  const f = scope && factoryIdeas(scope).length ? scope : null, empty = boardEmpty(f);
+  say(`<h3>${f ? `Who understands ${esc(firstName(f))}'s factory best` : "Team leaderboard this week"}</h3>${empty ? `<p>${empty}</p>` : `<ol class="board">${boardRows(ranking(f), f)}</ol>`}`);
 }
-const boardRows = (rows, f) => rows.map((r, i) => `<li class="${r.id === "you" ? "you" : ""}"><span class="pos">${i + 1}</span>${face(r.id, 30)}<span>${esc(r.id === "you" ? "You" : nameOf(r.id))}</span><span class="pts">${r.score}${f ? "%" : " pts"}</span></li>`).join("");
-
-let graphs = [];
 async function graphCard() {
-  await think(300);
-  const b = say(`<h3>${scope ? `How ${esc(firstName(scope))}'s work connects` : "The change graph"}</h3><p class="small muted">Big circles are colleagues, small ones are changes, diamonds are ideas. Gold ideas are ones you understand. Tap anything to ask about it.</p><div class="graphcard"></div>`);
-  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
-  const ds = DELIVERABLES.filter(d => !scope || d.owner === scope || d.nodes.some(id => DELIVERABLES.some(x => x.owner === scope && x.nodes.includes(id))));
+  await think(250);
+  const ds = S.deliverables.filter(d => !scope || d.owner === scope || d.idea_ids.some(id => IDEAS[id]?.owner === scope));
+  if (!ds.length) return say(`<p>There's nothing to draw yet: no merged pull requests in the watched repos.</p>`);
+  const b = say(`<h3>${scope ? `How ${esc(firstName(scope))}'s work connects` : "The change graph"}</h3><p class="small muted">Big circles are colleagues, small circles are changes, squares are files${S.ideas.length ? ", diamonds are ideas (gold ones you understand)" : ""}. Tap anything to ask about it.</p><div class="graphcard"></div>`);
   const els = [], seen = new Set(), add = (id, data) => { if (!seen.has(id)) { seen.add(id); els.push({ data: { id, ...data } }); } };
   for (const d of ds) {
     const pid = `pr:${d.url}`;
-    add(`o:${d.owner}`, { label: firstName(d.owner), kind: "colleague", color: COLLEAGUES[d.owner].color });
-    add(pid, { label: d.title, kind: "change", color: v(`--${d.agent}`) });
+    add(`o:${d.owner}`, { label: nameOf(d.owner), kind: "colleague" });
+    add(pid, { label: d.title, kind: "change", agent: d.agent || "human" });
     els.push({ data: { source: `o:${d.owner}`, target: pid } });
-    for (const id of d.nodes) { add(id, { label: NODES[id].name, kind: "idea", state: nodeState(id), color: v("--line") }); els.push({ data: { source: pid, target: id } }); }
+    for (const f of d.files) { add(`f:${d.repo}/${f}`, { label: f.split("/").pop(), kind: "file" }); els.push({ data: { source: pid, target: `f:${d.repo}/${f}` } }); }
+    for (const id of d.idea_ids) if (IDEAS[id]) { add(`i:${id}`, { label: IDEAS[id].name, kind: "idea", state: nodeState(id) }); els.push({ data: { source: pid, target: `i:${id}` } }); }
   }
-  const cy = cytoscape({ container: b.querySelector(".graphcard"), elements: els, wheelSensitivity: 0.25, userZoomingEnabled: true,
+  const cy = cytoscape({ container: b.querySelector(".graphcard"), elements: els, wheelSensitivity: 0.25,
     layout: { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 70, padding: 20, componentSpacing: 50 }, style: graphStyle() });
-  cy.on("tap", "node", e => { const d = e.target.data(); send(d.kind === "colleague" ? `What did ${d.label}'s agents ship?` : `Tell me about ${d.label}`); });
+  cy.on("tap", "node", e => { const d = e.target.data(); send(d.kind === "colleague" ? `What did ${d.label} ship?` : `Tell me about ${d.label}`); });
   graphs.push(cy);
 }
 function graphStyle() {
   const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
   return [
-      { selector: "node", style: { label: "data(label)", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 12, color: v("--muted"), "text-valign": "bottom", "text-margin-y": 4, "text-wrap": "ellipsis", "text-max-width": 120, "background-color": "data(color)", "min-zoomed-font-size": 8 } },
-      { selector: "node[kind='colleague']", style: { width: 48, height: 48, "font-size": 15, "font-weight": 600, color: v("--ink") } },
-      { selector: "node[kind='change']", style: { width: 22, height: 22 } },
-      { selector: "node[kind='idea']", style: { shape: "diamond", width: 26, height: 26, "border-width": 2, "border-color": v("--muted") } },
-      { selector: "node[state='known']", style: { "background-color": v("--gold"), "border-color": "#9c740f", "border-width": 3 } },
-      { selector: "node[state='rusty']", style: { "border-color": v("--hanko"), "border-width": 3 } },
-      { selector: "edge", style: { width: 1.4, "line-color": v("--line"), "curve-style": "haystack" } },
-      { selector: "node[kind='colleague']", style: { "background-color": v("--ink") } },
-      { selector: "node[kind='idea'][state!='known']", style: { "background-color": v("--line") } },
+    { selector: "node", style: { label: "data(label)", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 12, color: v("--muted"), "text-valign": "bottom", "text-margin-y": 4, "text-wrap": "ellipsis", "text-max-width": 120, "background-color": v("--line"), "min-zoomed-font-size": 8 } },
+    { selector: "node[kind='colleague']", style: { width: 48, height: 48, "font-size": 15, "font-weight": 600, color: v("--ink"), "background-color": v("--ink") } },
+    ...Object.keys(AGENTS).map(a => ({ selector: `node[kind='change'][agent='${a}']`, style: { "background-color": v(`--${a === "devin" ? "human" : a}`) } })),
+    { selector: "node[kind='change']", style: { width: 22, height: 22 } },
+    { selector: "node[kind='file']", style: { shape: "round-rectangle", width: 14, height: 14, "font-size": 11 } },
+    { selector: "node[kind='idea']", style: { shape: "diamond", width: 26, height: 26, "border-width": 2, "border-color": v("--muted") } },
+    { selector: "node[state='known']", style: { "background-color": v("--gold"), "border-color": "#9c740f", "border-width": 3 } },
+    { selector: "node[state='rusty']", style: { "border-color": v("--hanko"), "border-width": 3 } },
+    { selector: "edge", style: { width: 1.4, "line-color": v("--line"), "curve-style": "haystack" } },
   ];
 }
 async function answer(q) {
-  await think(600);
-  const words = q.toLowerCase().match(/[a-z]{4,}/g) || [];
+  await think(450);
+  const words = q.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
   const named = owners().find(o => q.toLowerCase().includes(firstName(o).toLowerCase()));
-  const pool = DELIVERABLES.filter(d => !scope || d.owner === scope || named);
-  const hits = pool.map(d => { const hay = `${d.title} ${d.summary} ${d.risks.join(" ")} ${d.nodes.map(id => NODES[id].name).join(" ")} ${d.repo}`.toLowerCase();
+  const pool = S.deliverables.filter(d => !scope || d.owner === scope || named);
+  const hits = pool.map(d => { const hay = `${d.title} ${d.summary} ${d.body} ${d.risks.join(" ")} ${d.files.join(" ")} ${d.idea_ids.map(id => IDEAS[id]?.name).join(" ")} ${d.repo}`.toLowerCase();
     return [d, words.filter(w => hay.includes(w.slice(0, 5))).length + (named === d.owner ? 3 : 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
-  if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that yet. Try a colleague's name, a feature or a risk.</p>`);
-  const ideas = [...new Set(hits.flatMap(d => d.nodes))].slice(0, 3).map(id => NODES[id].name);
+  if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that. Try a colleague's name, a feature, a file or a risk.</p>`);
   const r = hits[0].risks[0];
-  say(`<p>${hits.length > 1 ? `${hits.length} changes are relevant` : "One change is relevant"}${ideas.length ? `, tied together by <b>${ideas.map(esc).join("</b>, <b>")}</b>` : ""}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}.` : ""}</p>${hits.map(changeRow).join("")}`);
+  say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
 }
 
 /* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
 function gapSeries(o) {
-  const days = 7, ideas = Object.values(NODES).filter(n => !o || n.owner === o).map(n => n.id), out = [];
+  const days = 7, ideas = factoryIdeas(o).map(i => i.id), m = masteryOf(me?.id), out = [];
   const end0 = new Date(); end0.setHours(23, 59, 59, 999);
   for (let i = days - 1; i >= 0; i--) {
     const t = Math.min(Date.now(), +end0 - i * D), dayStart = +end0 - (i + 1) * D;
-    const touching = id => DELIVERABLES.filter(d => d.nodes.includes(id) && +new Date(d.merged_at) <= t);
+    const touching = id => S.deliverables.filter(d => d.idea_ids.includes(id) && +new Date(d.merged_at) <= t);
     const shippedIds = ideas.filter(id => touching(id).length);
-    const known = shippedIds.filter(id => mastery[id] && mastery[id] <= t && mastery[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
-    const changes = DELIVERABLES.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
+    const known = shippedIds.filter(id => m[id] && m[id] <= t && m[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
+    const changes = S.deliverables.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
     out.push({ date: new Date(t), shipped: shippedIds.length, known, changes });
   }
   return out;
@@ -506,15 +409,16 @@ function speedChart(series) {
   </svg></div>`;
 }
 async function gapCard() {
-  await think(400);
-  const s = gapSeries(scope), first = s[0], last = s[s.length - 1], gap = last.shipped - last.known, grew = gap - (first.shipped - first.known);
-  const week = s.reduce((a, p) => a + p.changes, 0), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
+  await think(300);
+  const s = gapSeries(scope), first = s[0], last = s[s.length - 1], week = s.reduce((a, p) => a + p.changes, 0);
+  const speed = `<h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}`;
+  if (!factoryIdeas(scope).length)
+    return say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3><div class="stat"><div><b>${week}</b><span>changes shipped this week</span></div></div><p class="small">${notRead} Until then, here's how fast changes are landing.</p>${speed}`);
+  const gap = last.shipped - last.known, grew = gap - (first.shipped - first.known), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
   const verdict = shippedWeek > learned ? `${scope ? esc(firstName(scope)) + "'s factory" : "Your team"} ships ideas faster than you learn them.` : "You're learning as fast as they ship.";
   const b = say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3>
     <div class="stat"><div><b>${gap}</b><span>ideas you don't know yet</span></div><div><b>${grew > 0 ? "+" : ""}${grew}</b><span>gap change this week</span></div><div><b>${week}</b><span>changes shipped this week</span></div></div>
-    <p class="small">${verdict} ${gap ? `A quiz on ${scope ? "this factory" : "the factory you know least"} closes it fastest.` : ""}</p>
-    ${gapChart(s)}
-    <h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}
+    <p class="small">${verdict}</p>${gapChart(s)}${speed}
     <details class="table"><summary>Show as a table</summary><table><tr><th>Day</th><th>Changes</th><th>Ideas shipped</th><th>You understand</th><th>Gap</th></tr>${s.map(p => `<tr><td>${esc(dayLabel(p.date))}</td><td>${p.changes}</td><td>${p.shipped}</td><td>${p.known}</td><td>${p.shipped - p.known}</td></tr>`).join("")}</table></details>`);
   const chart = b.querySelector(".chart"), tip = chart.querySelector(".tip"), cross = chart.querySelector(".cross"), svg = chart.querySelector("svg");
   chart.querySelectorAll(".hit").forEach(h => {
@@ -526,53 +430,24 @@ async function gapCard() {
   });
   svg.addEventListener("mouseleave", () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); });
 }
-
-/* ============ quiz, inside the chat ============ */
 async function startQuiz() {
-  const o = scope && QUIZZES[scope] ? scope : owners().filter(x => QUIZZES[x]).sort((a, b) => factoryMastery(a).pct - factoryMastery(b).pct)[0];
-  if (o !== scope) await choose(o, false);
-  quiz = { owner: o, i: 0, right: 0, before: factoryMastery(o).pct, rankBefore: yourRank() };
-  await think(300);
-  say(`<p>${QUIZZES[o].length + 1} questions on <b>${esc(nameOf(o))}'s factory</b>. Each right answer earns 20 points and locks in that idea.</p>`);
-  askQuestion();
+  await think(250);
+  say(`<p>${S.ideas.length ? "Quizzes are on their way." : notRead} Sensei writes the questions from what each pull request decided and risked.</p>`);
 }
-async function askQuestion() {
-  const qs = QUIZZES[quiz.owner];
-  if (quiz.i === qs.length) return askExplain();
-  await think(350);
-  const q = qs[quiz.i], b = say(`<div class="qkind">${esc(q.kind)}, question ${quiz.i + 1} of ${qs.length + 1}</div><div class="qtext">${esc(q.q)}</div><div class="options">${q.options.map((o, k) => `<button class="option" data-k="${k}">${esc(o)}</button>`).join("")}</div>`);
-  b.querySelectorAll(".option").forEach(btn => btn.onclick = () => {
-    const k = +btn.dataset.k, ok = k === q.answer;
-    b.querySelectorAll(".option").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); else if (x === btn) x.classList.add("wrong"); });
-    if (ok) { quiz.right++; mastery[q.node] = Date.now(); saveMastery(); bonus += 20; store("sensei.bonus", bonus); }
-    const d = byNumber(quiz.owner, q.cite);
-    say(`<p><b>${ok ? "Right." : "Not quite."}</b> From <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>: ${esc(d.summary)}</p>`);
-    quiz.i++; renderSides(); askQuestion();
-  });
-  b.querySelector(".option").focus({ preventScroll: true });
-}
-async function askExplain() {
-  await think(350);
-  const e = EXPLAIN[quiz.owner], b = say(`<div class="qkind">Explain it back, question ${QUIZZES[quiz.owner].length + 1} of ${QUIZZES[quiz.owner].length + 1}</div><div class="qtext">${esc(e.prompt)}</div>
-    <form><textarea aria-label="Your explanation" placeholder="Write it as you would to a teammate"></textarea><button class="btn">Check my explanation</button></form>`);
-  b.querySelector("form").onsubmit = ev => {
-    ev.preventDefault();
-    const t = b.querySelector("textarea").value; if (!t.trim()) return;
-    b.querySelector("form").innerHTML = `<p class="small muted" style="margin-top:8px">You wrote: ${esc(t)}</p>`;
-    // ponytail: keyword check stands in for Claude grading until the knowledge step
-    const hit = e.keywords.filter(k => t.toLowerCase().includes(k)), ok = hit.length >= 2;
-    if (ok) { quiz.right++; byNumber(quiz.owner, e.cite).nodes.forEach(id => mastery[id] = Date.now()); saveMastery(); bonus += 40; store("sensei.bonus", bonus); }
-    say(`<p><b>${ok ? "Solid explanation." : "Close, but it misses the key point."}</b> ${ok ? "That earns 40 points." : `Sensei looked for ${esc(e.keywords.filter(k => !hit.includes(k)).slice(0, 3).join(", "))}.`}</p>`);
-    finishQuiz();
+
+/* ============ joining: the learner is a row in Supabase ============ */
+function askName() {
+  const b = say(`<h3>Hi, I'm Sensei.</h3><p>I read what your colleagues' agents ship and help you keep up with it. What should I call you? Your name shows on the team leaderboard.</p>
+    <form class="field" style="margin-top:8px"><input name="n" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name" required><button class="btn">Join</button></form><div class="err" role="alert"></div>`);
+  b.querySelector("input").focus();
+  b.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch("/api/learners", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: e.target.n.value }) }).catch(() => null);
+    const r = res && await res.json();
+    if (!res?.ok) { b.querySelector(".err").textContent = r?.error || "Sensei's server is unreachable. Try again in a moment."; return; }
+    me = r; store("sensei.learner", me); b.querySelector("form").remove();
+    await refresh(); say(`<p>Welcome, ${esc(me.name)}. Here's what's been happening.</p>`); briefing();
   };
-  b.querySelector("textarea").focus({ preventScroll: true });
-}
-async function finishQuiz() {
-  await think(500);
-  const o = quiz.owner, after = factoryMastery(o).pct, b0 = beltFor(quiz.before), b1 = beltFor(after), total = QUIZZES[o].length + 1, rank = yourRank();
-  say(`<h3>${b1.name !== b0.name ? `${cap(b1.name)} belt earned` : `${quiz.right} of ${total} right`}</h3><div class="${b1.name !== b0.name ? "promo" : ""}">${beltSVG(after)}</div>
-    <p style="margin-top:8px">You now understand ${after}% of ${esc(nameOf(o))}'s factory, up from ${quiz.before}%.${rank < quiz.rankBefore ? ` You moved up to <b>${ordinal(rank)}</b> on the team leaderboard.` : ""}</p>`);
-  quiz = null; renderSides(); renderChips();
 }
 
 /* ============ input ============ */
@@ -589,63 +464,49 @@ async function send(text) {
   return answer(text);
 }
 function renderChips() {
-  const who = scope ? `${firstName(scope)}'s` : "a";
-  const chips = [["Catch me up", "Catch me up"], [`Quiz me on ${who} factory`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
-  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" ${quiz ? "disabled" : ""} data-msg="${esc(msg)}">${esc(label)}</button>`).join("");
+  const chips = [["Catch me up", "Catch me up"], [`Quiz me${scope ? ` on ${firstName(scope)}'s factory` : ""}`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
+  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me ? "" : "disabled"}>${esc(label)}</button>`).join("");
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
-document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); send(i.value); i.value = ""; };
+document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); if (!me) return; send(i.value); i.value = ""; };
 
 /* ============ side panes ============ */
 function renderSides() {
-  const newCount = o => DELIVERABLES.filter(d => (!o || d.owner === o) && fresh(d)).length;
+  const newCount = o => S.deliverables.filter(d => (!o || d.owner === o) && fresh(d)).length;
   document.getElementById("plist").innerHTML = [null, ...owners()].map(o => {
-    const pct = o ? factoryMastery(o).pct : overallPct(), n = newCount(o);
-    return `<li><button class="person" data-o="${o ?? ""}" aria-current="${scope === o}">${o ? face(o) : `<span class="face" style="background:var(--ink);color:var(--surface)" aria-hidden="true">✦</span>`}
-      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? esc(COLLEAGUES[o].focus) : `${REPOS.length} repos`}</span><span class="minibelt" style="background:var(--belt-${beltFor(pct).name})" title="${beltFor(pct).name} belt"></span></span>
+    const m = factoryMastery(o), n = newCount(o);
+    return `<li><button class="person" data-o="${esc(o ?? "")}" aria-current="${scope === o}">${o ? face(o) : `<span class="face" style="background:var(--ink);color:var(--surface)" aria-hidden="true">✦</span>`}
+      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? `${S.deliverables.filter(d => d.owner === o).length} changes` : `${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`}</span>${m.pct === null ? "" : `<span class="minibelt" style="background:var(--belt-${beltFor(m.pct).name})" title="${beltFor(m.pct).name} belt"></span>`}</span>
       ${n ? `<span class="count" aria-label="${n} new">${n}</span>` : ""}</button></li>`;
   }).join("");
-  document.querySelectorAll(".person").forEach(p => p.onclick = () => { if (!quiz) choose(p.dataset.o || null); document.body.classList.remove("show-people"); });
-  const f = boardTab === "factory" && scope ? scope : null, pct = scope ? factoryMastery(scope).pct : overallPct();
-  const ideas = scope ? factoryNodes(scope) : [];
+  document.querySelectorAll(".person").forEach(p => p.onclick = () => { choose(p.dataset.o || null); document.body.classList.remove("show-people"); });
+  const m = factoryMastery(scope), f = boardTab === "factory" && scope && factoryIdeas(scope).length ? scope : null, empty = boardEmpty(f);
+  const g = gapSeries(scope), z = g[g.length - 1], a = g[0], gap = z.shipped - z.known, d = gap - (a.shipped - a.known);
   document.getElementById("context").innerHTML = `
-    <section><h2>${scope ? `Your belt on ${esc(firstName(scope))}'s factory` : "Your overall belt"}</h2>${beltSVG(pct)}<p class="small" style="margin-top:10px">${(() => { const g = gapSeries(scope), a = g[0], z = g[g.length - 1], gap = z.shipped - z.known, d = gap - (a.shipped - a.known); return `<b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a>`; })()}</p><p class="small muted">${cap(beltFor(pct).name)} belt, ${pct}% understood${beltFor(pct).next ? `. ${cap(beltFor(pct).next)} at ${BELTS.find(b => b[0] === beltFor(pct).next)[1]}%.` : "."}</p></section>
-    ${scope ? `<section><h2>Ideas to know</h2><ul class="ideas">${ideas.map(n => { const s = nodeState(n.id); return `<li class="${s}">${esc(n.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
-    <section><h2>Leaderboard</h2>${scope ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
-      <ol class="board">${boardRows(ranking(f), f)}</ol></section>`;
+    <section><h2>${me ? esc(me.name) : "You"}${scope ? ` on ${esc(firstName(scope))}'s factory` : ""}</h2>
+      ${m.pct === null ? `<p class="small muted">${notRead}</p>` : `${beltSVG(m.pct)}<p class="small" style="margin-top:10px"><b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a></p><p class="small muted">${cap(beltFor(m.pct).name)} belt, ${m.pct}% understood${beltFor(m.pct).next ? `. ${cap(beltFor(m.pct).next)} at ${BELTS.find(b => b[0] === beltFor(m.pct).next)[1]}%.` : "."}</p>`}</section>
+    ${scope && m.total ? `<section><h2>Ideas to know</h2><ul class="ideas">${factoryIdeas(scope).map(i => { const s = nodeState(i.id); return `<li class="${s}">${esc(i.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
+    <section><h2>Leaderboard</h2>${scope && factoryIdeas(scope).length ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
+      ${empty ? `<p class="small muted">${empty}</p>` : `<ol class="board">${boardRows(ranking(f), f)}</ol>`}</section>`;
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { boardTab = b.dataset.tab; renderSides(); });
   document.getElementById("headface").innerHTML = scope ? face(scope) : `<span class="sensei-face" aria-hidden="true">師</span>`;
   document.getElementById("headtitle").textContent = scope ? `${nameOf(scope)}'s factory` : "Everyone's factories";
-  document.getElementById("headsub").textContent = scope ? `${[...new Set(DELIVERABLES.filter(d => d.owner === scope).map(d => d.repo))].join(", ")}` : `Sensei is watching ${REPOS.length} repos`;
+  document.getElementById("headsub").textContent = scope ? [...new Set(S.deliverables.filter(d => d.owner === scope).map(d => d.repo))].join(", ") : `Sensei is watching ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`;
 }
-async function choose(o, brief = true) {
-  scope = o; boardTab = o ? "factory" : "week"; renderSides(); renderChips();
-  if (brief) await briefing();
-}
+async function choose(o) { scope = o; boardTab = o ? "factory" : "week"; renderSides(); renderChips(); if (me) await briefing(); }
 
-/* ============ live watcher: merge new real PRs into the demo world ============ */
-async function watch() {
+/* ============ sync with the backend ============ */
+async function refresh() {
   const el = document.getElementById("watch");
   try {
-    const r = await (await fetch("/api/deliverables")).json();
-    const added = [];
-    for (const d of r.deliverables) {
-      if (DELIVERABLES.some(x => x.url === d.url)) continue;
-      COLLEAGUES[d.owner] ??= { name: d.owner, focus: d.repo.split("/")[1], color: "#1e2f5c", avatar: `https://github.com/${encodeURIComponent(d.owner)}.png?size=80` };
-      const sec = n => ((d.body || "").match(new RegExp(`##\\s*${n}[^\\n]*\\n([\\s\\S]*?)(?=\\n##|$)`, "i"))?.[1] || "");
-      const x = { repo: d.repo, number: d.number, owner: d.owner, agent: d.agent || "human", merged_at: d.merged_at, additions: d.additions, deletions: d.deletions, title: d.title, url: d.url, files: d.files, nodes: [],
-        summary: sec("Summary").trim().split("\n")[0] || "Sensei hasn't read this change yet.", risks: sec("Risks").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s+|\*\*/g, "")) };
-      DELIVERABLES.push(x); added.push(x);
-    }
-    for (let i = DELIVERABLES.length - 1; i >= 0; i--) if (!DEMO_REPOS.includes(DELIVERABLES[i].repo) && !r.repos.includes(DELIVERABLES[i].repo)) DELIVERABLES.splice(i, 1);
-    REPOS.splice(0, REPOS.length, ...DEMO_REPOS, ...r.repos);
-    if (!added.length) renderSides();
-    el.innerHTML = `<span class="pulse"></span>Watching <b>${REPOS.length} repos</b>, checked ${ago(r.polled_at * 1000)}`;
-    if (added.length) { renderSides(); if (watch.started && !quiz) say(`<h3>${esc(firstName(added[0].owner))}'s factory just shipped</h3>${added.map(changeRow).join("")}`); }
-  } catch { el.innerHTML = `<span class="pulse off"></span>Watcher unreachable, showing demo data`; }
-  watch.started = true;
+    const res = await fetch("/api/state"), r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    const known = new Set(S.deliverables.map(d => d.url)), added = loaded ? r.deliverables.filter(d => !known.has(d.url)) : [];
+    ingest(r); loaded = true; renderSides(); renderChips();
+    el.innerHTML = r.error ? `<span class="pulse off"></span>Watch error: ${esc(r.error)}` : `<span class="pulse"></span>Watching <b>${r.repos.length} repo${r.repos.length === 1 ? "" : "s"}</b>, checked ${ago(r.polled_at * 1000)}`;
+    if (added.length && me) say(`<h3>${esc(firstName(added[0].owner))}'s factory just shipped</h3>${added.map(changeRow).join("")}`);
+  } catch (e) { el.innerHTML = `<span class="pulse off"></span>${esc(e.message || "Sensei's server is unreachable")}`; }
 }
-
 const MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
 const SUN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 const isDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
@@ -656,7 +517,6 @@ function applyTheme(t) {
 }
 const settings = document.getElementById("settings");
 let serverRepos = [];
-const DEMO_REPOS = ["acme/checkout-api", "acme/web-app", "acme/platform-infra"];
 async function openSettings() {
   document.getElementById("repoerr").textContent = "";
   document.getElementById("token").value = load("sensei.token", "");
@@ -679,7 +539,7 @@ async function saveRepos(repos, done) {
     const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Sensei-Token": token }, body: JSON.stringify({ repos }) });
     const r = await res.json();
     if (!res.ok) { err.textContent = r.error || "Sensei couldn't save that."; return false; }
-    serverRepos = r.repos; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. ${serverRepos.length} repo${serverRepos.length === 1 ? "" : "s"} watched now, I'll pick up their merged pull requests in a moment.</p>`); watch(); return true;
+    serverRepos = r.repos; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. Sensei is fetching their merged pull requests now.</p>`); refresh(); return true;
   } catch { err.textContent = "Sensei's server is unreachable, so repos can't be changed right now."; return false; }
 }
 document.getElementById("addrepo").onsubmit = async e => {
@@ -690,8 +550,8 @@ document.getElementById("addrepo").onsubmit = async e => {
 function toggleTheme() { const t = isDark() ? "light" : "dark"; store("sensei.theme", t); applyTheme(t); }
 applyTheme(load("sensei.theme", null));
 renderSides(); renderChips();
-say(`<h3>Hi, I'm Sensei.</h3><p>I read what your colleagues' agents ship and help you keep up with it. Pick a colleague on the left, ask me anything, or let me quiz you.</p>`);
-briefing(); watch(); setInterval(watch, 15000);
+(async () => { await refresh(); if (!me) askName(); else { say(`<h3>Welcome back, ${esc(me.name)}.</h3>`); briefing(); } })();
+setInterval(refresh, 15000);
 if (location.hash === "#settings") openSettings();
 </script>
 </body>
