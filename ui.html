@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensei</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<style>
+:root {
+  --rail: #ececea; --paper: #f6f6f5; --surface: #ffffff; --ink: #18181a; --muted: #66666b; --line: #e2e2df; --hover: #e2e2df;
+  --accent: #18181a; --accent-ink: #ffffff; --s-shipped: #7a5ccc; --s-known: #2f8a50; --hanko: #c8452c; --hanko-soft: #f8e5e0; --gold: #d9a21b;
+  --belt-white: #f3f3ef; --belt-yellow: #f2c230; --belt-green: #3e9b57; --belt-blue: #2f6fd6; --belt-brown: #7a4e2d; --belt-black: #15161a;
+  --claude: #c46a4a; --codex: #128a6c; --copilot: #6e40c9; --cursor: #6b7280; --human: #9d9da3;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --s-shipped: #9a82e0; --s-known: #3f9e62; --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --s-shipped: #9a82e0; --s-known: #3f9e62; --rail: #18181a; --paper: #121214; --surface: #202023; --ink: #ededee; --muted: #9d9da3; --line: #2e2e33; --hover: #2a2a2e; --accent: #ededee; --accent-ink: #18181a; --hanko-soft: #3a1d16; --belt-black: #000; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.55 "IBM Plex Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; overflow: hidden; }
+h1, h2, h3 { font-family: "Zen Kaku Gothic New", "IBM Plex Sans", sans-serif; margin: 0; line-height: 1.25; }
+p { margin: 0 0 8px; }
+a { color: inherit; }
+button { font: inherit; cursor: pointer; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+.muted { color: var(--muted); } .small { font-size: 13.5px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* three panes, one page */
+.app { display: grid; grid-template-columns: 272px minmax(0, 1fr) 320px; height: 100vh; }
+.people { background: var(--rail); color: var(--ink); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.logo { display: flex; align-items: center; gap: 10px; padding: 20px 20px 16px; font-family: "Zen Kaku Gothic New"; font-weight: 900; font-size: 22px; }
+.seal { width: 30px; height: 30px; background: var(--hanko); border-radius: 6px; display: grid; place-items: center; font-size: 17px; transform: rotate(-4deg); }
+.plist { list-style: none; margin: 0; padding: 4px 10px; overflow: auto; flex: 1; }
+.person { width: 100%; display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; text-align: left; background: none; border: 0; border-radius: 12px; padding: 9px 10px; color: var(--muted); }
+.person:hover { background: var(--hover); color: var(--ink); }
+.person[aria-current="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.person b { display: block; color: inherit; font-weight: 600; }
+.person .sub { font-size: 12.5px; opacity: .85; }
+.count { background: var(--hanko); color: #fff; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; }
+.minibelt { display: block; width: 64px; height: 7px; border-radius: 2px; margin-top: 5px; border: 1px solid var(--line); }
+.watch { font-size: 12.5px; color: var(--muted); padding: 14px 20px; border-top: 1px solid var(--line); }
+.watch b { color: var(--ink); }
+.pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #5ad17a; margin-right: 6px; animation: pulse 2.4s infinite; }
+.pulse.off { background: #9aa3b5; animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 #5ad17a80; } 70% { box-shadow: 0 0 0 8px #5ad17a00; } 100% { box-shadow: 0 0 0 0 #5ad17a00; } }
+.face { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--ink); background: var(--hover); flex: none; background-size: cover; background-position: center; }
+
+/* chat */
+.chat { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100vh; }
+.chathead { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.chathead h1 { font-size: 19px; font-weight: 700; }
+.iconbtn.always { display: grid; }
+.iconbtn { display: none; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; width: 38px; height: 38px; place-items: center; }
+.stream { flex: 1; overflow: auto; padding: 24px clamp(16px, 3vw, 40px) 12px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; }
+.msg { display: flex; gap: 12px; max-width: 760px; width: 100%; }
+.msg.me { align-self: flex-end; justify-content: flex-end; }
+.msg.me .bubble { background: var(--accent); color: var(--accent-ink); border-radius: 16px 16px 4px 16px; border: 0; max-width: 80%; }
+.bubble { background: var(--surface); border: 1px solid var(--line); border-radius: 4px 16px 16px 16px; padding: 14px 16px; min-width: 0; flex: 1; }
+.msg.me .bubble { flex: none; }
+.sensei-face { width: 34px; height: 34px; border-radius: 10px; background: var(--hanko); color: #fff; display: grid; place-items: center; font-size: 16px; flex: none; transform: rotate(-4deg); }
+.bubble h3 { font-size: 17px; margin-bottom: 8px; }
+.change { border-top: 1px solid var(--line); padding: 12px 0 4px; display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; }
+.change .face { width: 30px; height: 30px; font-size: 12px; }
+.change a.title { font-weight: 600; text-decoration: none; } .change a.title:hover { text-decoration: underline; }
+.when { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.agent { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 500; }
+.agent i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tag { font-size: 12.5px; padding: 1px 8px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); }
+.tag.known { border-color: var(--belt-green); }
+.tag.risk { background: var(--hanko-soft); border-color: transparent; color: var(--hanko); }
+.options { display: grid; gap: 8px; margin-top: 10px; }
+.option { text-align: left; background: var(--paper); border: 1.5px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+.option:hover:not(:disabled) { border-color: var(--muted); }
+.option.right { border-color: var(--belt-green); background: #3e9b5718; }
+.option.wrong { border-color: var(--hanko); background: var(--hanko-soft); }
+.option:disabled { cursor: default; }
+.qkind { font-size: 13px; color: var(--muted); }
+.qtext { font-family: "Zen Kaku Gothic New"; font-weight: 700; font-size: 19px; line-height: 1.35; margin: 2px 0 4px; }
+textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--paper); color: var(--ink); resize: vertical; margin: 8px 0; }
+.btn { border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 600; background: var(--accent); color: var(--accent-ink); }
+.btn:hover { opacity: .85; }
+.graphcard { height: 340px; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; background: var(--paper); }
+.belt { display: block; width: 100%; max-width: 220px; height: auto; }
+.promo { animation: promo .9s cubic-bezier(.2, .9, .3, 1.3); }
+@keyframes promo { from { transform: scale(.6) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.composer { padding: 10px clamp(16px, 3vw, 40px) 18px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
+.chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; }
+.chip:hover { border-color: var(--muted); }
+.inputrow { display: flex; gap: 8px; max-width: 760px; }
+.inputrow input { flex: 1; font: inherit; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.typing span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 4px; animation: blink 1s infinite; }
+.typing span:nth-child(2) { animation-delay: .15s; } .typing span:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 50% { opacity: .2; } }
+
+/* context + leaderboard */
+.context { border-left: 1px solid var(--line); background: var(--surface); overflow: auto; padding: 20px; display: flex; flex-direction: column; gap: 22px; }
+.context h2 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+.ideas { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.ideas li { font-size: 13.5px; padding: 7px 10px; border-radius: 8px; background: var(--paper); border-left: 3px solid var(--line); }
+.ideas li.known { border-left-color: var(--belt-green); }
+.ideas li.rusty { border-left-color: var(--hanko); }
+.board { list-style: none; padding: 0; margin: 0; }
+.board li { display: grid; grid-template-columns: 22px 30px 1fr auto; gap: 10px; align-items: center; padding: 8px 6px; border-radius: 10px; }
+.board li.you { background: #e0a91b22; outline: 1px solid var(--gold); }
+.board .face { width: 30px; height: 30px; font-size: 12px; }
+.board .pos { font-weight: 700; color: var(--muted); text-align: center; }
+.board li:nth-child(1) .pos { color: var(--gold); }
+.board .pts { font-weight: 600; }
+.tabs { display: flex; gap: 4px; background: var(--paper); border-radius: 10px; padding: 3px; margin-bottom: 8px; }
+.tabs button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 5px; font-size: 13px; }
+.tabs button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0002; }
+.scrim { display: none; }
+.chart { position: relative; margin-top: 6px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .axis { font-size: 11px; fill: var(--muted); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .hit { fill: transparent; cursor: crosshair; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin: 6px 0 2px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12.5px; padding: 6px 9px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); opacity: 0; transition: opacity .1s; }
+.stat { display: flex; gap: 22px; flex-wrap: wrap; margin: 4px 0 6px; }
+.stat b { display: block; font-family: "Zen Kaku Gothic New"; font-size: 26px; font-weight: 900; line-height: 1.1; color: var(--ink); }
+.stat span { font-size: 13px; color: var(--muted); }
+details.table summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 8px; }
+details.table table { border-collapse: collapse; font-size: 13px; margin-top: 6px; width: 100%; }
+details.table td, details.table th { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+details.table th:first-child, details.table td:first-child { text-align: left; }
+dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 0; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+dialog::backdrop { background: #0008; }
+.dlg { padding: 22px 24px; display: flex; flex-direction: column; gap: 22px; }
+.dlg h2 { font-size: 20px; } .dlg h3 { font-size: 15px; margin-bottom: 8px; }
+.repolist { list-style: none; padding: 0; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 12px; }
+.repolist li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.repolist li:first-child { border-top: 0; }
+.repolist a { flex: 1; text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.linkbtn { border: 0; background: none; color: var(--hanko); font-size: 13.5px; padding: 4px 6px; }
+.field { display: flex; gap: 8px; }
+.field input, .dlg input[type=password] { flex: 1; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: 100%; }
+.err { color: var(--hanko); font-size: 13.5px; min-height: 1em; margin-top: 6px; }
+.seg { display: flex; gap: 4px; background: var(--paper); border-radius: 10px; padding: 3px; }
+.seg button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 7px; }
+.seg button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0002; }
+@media (max-width: 1100px) { .app { grid-template-columns: 240px minmax(0, 1fr) 280px; } }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  .people, .context { position: fixed; top: 0; bottom: 0; width: min(300px, 86vw); z-index: 20; transition: transform .25s; }
+  .people { left: 0; transform: translateX(-100%); } .context { right: 0; transform: translateX(100%); }
+  body.show-people .people, body.show-context .context { transform: none; }
+  body.show-people .scrim, body.show-context .scrim { display: block; position: fixed; inset: 0; background: #0007; z-index: 15; }
+  .iconbtn { display: grid; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="people" aria-label="People">
+    <div class="logo"><span class="seal" aria-hidden="true">師</span>Sensei</div>
+    <ul class="plist" id="plist"></ul>
+    <div class="watch" id="watch"><span class="pulse off"></span>Connecting to the watcher</div>
+  </nav>
+  <section class="chat" aria-label="Chat with Sensei">
+    <header class="chathead">
+      <button class="iconbtn" onclick="document.body.classList.toggle('show-people')" aria-label="Show people"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div id="headface"></div><div style="flex:1;min-width:0"><h1 id="headtitle">Everyone</h1><div class="small muted" id="headsub"></div></div>
+      <button class="iconbtn always" onclick="openSettings()" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <button class="iconbtn always" id="theme" onclick="toggleTheme()" aria-label="Switch light or dark mode"></button>
+      <button class="iconbtn" onclick="document.body.classList.toggle('show-context')" aria-label="Show belt and leaderboard"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg></button>
+    </header>
+    <div class="stream" id="stream" aria-live="polite"></div>
+    <div class="composer">
+      <div class="chips" id="chips"></div>
+      <form class="inputrow" id="form"><input id="input" placeholder="Ask Sensei about what your colleagues shipped" aria-label="Message Sensei" autocomplete="off"><button class="btn">Send</button></form>
+    </div>
+  </section>
+  <aside class="context" id="context" aria-label="Belt and leaderboard"></aside>
+</div>
+<dialog id="settings" aria-labelledby="settings-title"><div class="dlg">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="settings-title">Settings</h2><button class="iconbtn always" onclick="settings.close()" aria-label="Close settings">✕</button></div>
+  <section><h3>Repositories Sensei watches</h3><p class="small muted">Sensei reads merged pull requests from these repos through your GitHub connector. Private repos work if the connector can see them.</p>
+    <ul class="repolist" id="repolist"></ul>
+    <form class="field" id="addrepo"><input name="repo" placeholder="owner/repo or a GitHub URL" aria-label="Repository to watch" autocomplete="off"><button class="btn">Add repository</button></form>
+    <div class="err" id="repoerr" role="alert"></div></section>
+  <section id="tokenbox" hidden><h3>Admin token</h3><p class="small muted">Changing repos needs the admin token set on the Sprite. It's kept in this browser only.</p><input type="password" id="token" aria-label="Admin token" autocomplete="off"></section>
+  <section><h3>Appearance</h3><div class="seg" role="group" aria-label="Theme"><button data-theme-opt="system">System</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div></section>
+  <section><h3>Demo data</h3><p class="small muted">The acme repos and their colleagues are sample data so the demo has a full team.</p></section>
+</div></dialog>
+<div class="scrim" onclick="document.body.classList.remove('show-people','show-context')"></div>
+
+<script>
+/* ============ demo data (stands in until the distill step produces it) ============ */
+const H = 3600e3, D = 24 * H, now = Date.now();
+const COLLEAGUES = {
+  amira: { name: "Amira Haddad", focus: "Payments", color: "#2f6fd6" },
+  jonas: { name: "Jonas Weber", focus: "Web app", color: "#128a6c" },
+  priya: { name: "Priya Nair", focus: "Infrastructure", color: "#6e40c9" },
+  tom: { name: "Tom Okafor", focus: "Notifications", color: "#b8641e" },
+  ecsquare: { name: "ecsquare", focus: "Link shortener", color: "#1e2f5c", avatar: "https://github.com/ecsquare.png?size=80", live: true },
+};
+const REPOS = ["acme/checkout-api", "acme/web-app", "acme/platform-infra", "ecsquare/sensei-demo-factory"];
+const AGENTS = { claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", human: "Written by hand" };
+
+// concept/decision nodes: id -> {name, kind, owner}
+const NODES = {};
+const node = (id, name, kind, owner) => (name && (NODES[id] = { id, name, kind, owner }), id);
+
+const DELIVERABLES = [];
+function ship(o) { DELIVERABLES.push({ files: [], risks: [], nodes: [], ...o, merged_at: new Date(now - o.ago).toISOString() }); }
+
+ship({ repo: "acme/checkout-api", number: 412, owner: "amira", agent: "claude", ago: 3 * H, additions: 186, deletions: 40, title: "Make payment capture idempotent",
+  summary: "Retried capture calls could charge a customer twice. Captures now carry an idempotency key stored for 24 hours.",
+  nodes: [node("c:idem", "Idempotency keys", "concept", "amira"), node("d:idem24", "Keep idempotency keys for 24 hours", "decision", "amira")],
+  risks: ["Keys live in Redis only, so a Redis flush re-opens double charges"], files: ["payments/capture.py", "payments/keys.py"] });
+ship({ repo: "acme/checkout-api", number: 409, owner: "amira", agent: "codex", ago: 1.2 * D, additions: 92, deletions: 15, title: "Retry webhook deliveries with backoff",
+  summary: "Partner webhooks failed silently on timeouts. Deliveries now retry with exponential backoff, five attempts at most.",
+  nodes: [node("c:retry", "Retry policy", "concept", "amira"), node("d:retry5", "Cap webhook retries at five", "decision", "amira")],
+  risks: ["No dead-letter queue: the sixth failure is only logged"], files: ["webhooks/sender.py"] });
+ship({ repo: "acme/checkout-api", number: 401, owner: "amira", agent: "claude", ago: 4 * D, additions: 240, deletions: 120, title: "Split refunds out of the payments module",
+  summary: "Refund logic moved to its own module so partial refunds can reuse capture validation.",
+  nodes: [node("c:refunds", "Partial refunds", "concept", "amira"), node("c:idem")], files: ["refunds/service.py", "payments/capture.py"] });
+ship({ repo: "acme/web-app", number: 1288, owner: "jonas", agent: "cursor", ago: 6 * H, additions: 310, deletions: 210, title: "Move checkout form to server actions",
+  summary: "The checkout form posted to a bespoke API route. It now uses server actions, removing 200 lines of client fetch code.",
+  nodes: [node("c:actions", "Server actions", "concept", "jonas"), node("d:noroute", "Delete the /api/checkout route", "decision", "jonas")],
+  risks: ["Old mobile app versions still call /api/checkout"], files: ["app/checkout/form.tsx", "app/api/checkout/route.ts"] });
+ship({ repo: "acme/web-app", number: 1281, owner: "jonas", agent: "claude", ago: 2 * D, additions: 75, deletions: 8, title: "Show retry state on failed payments",
+  summary: "Customers now see when a payment is being retried instead of a generic error, using the webhook retry status.",
+  nodes: [node("c:retry"), node("d:retryui", "Surface retry state to customers", "decision", "jonas")], files: ["app/checkout/status.tsx"] });
+ship({ repo: "acme/web-app", number: 1270, owner: "jonas", agent: "human", ago: 5 * D, additions: 30, deletions: 30, title: "Rename cart events for analytics",
+  summary: "Cart events renamed to match the analytics naming guide.", nodes: [node("c:events", "Analytics event names", "concept", "jonas")], files: ["lib/analytics.ts"] });
+ship({ repo: "acme/platform-infra", number: 77, owner: "priya", agent: "copilot", ago: 9 * H, additions: 140, deletions: 22, title: "Add Redis persistence for the payments cluster",
+  summary: "The payments Redis had no persistence. AOF is now on with fsync every second.",
+  nodes: [node("c:redis", "Redis persistence", "concept", "priya"), node("d:aof", "Use AOF with fsync every second", "decision", "priya"), node("c:idem")],
+  risks: ["Up to one second of keys can still be lost on a crash"], files: ["redis/payments.tf"] });
+ship({ repo: "acme/platform-infra", number: 74, owner: "priya", agent: "claude", ago: 3 * D, additions: 60, deletions: 12, title: "Alert on webhook retry exhaustion",
+  summary: "A new alert fires when any webhook hits its last retry, covering the missing dead-letter queue.",
+  nodes: [node("c:retry"), node("d:alert", "Alert instead of building a dead-letter queue", "decision", "priya")], files: ["alerts/webhooks.yaml"] });
+ship({ repo: "acme/checkout-api", number: 398, owner: "tom", agent: "codex", ago: 1.5 * D, additions: 120, deletions: 5, title: "Send receipt emails after capture",
+  summary: "Receipts are now sent once a capture succeeds, reusing the idempotency key so retries never send two emails.",
+  nodes: [node("c:receipts", "Receipt emails", "concept", "tom"), node("c:idem"), node("d:afterCapture", "Send receipts only after capture", "decision", "tom")],
+  risks: ["Email provider outages are not retried"], files: ["notifications/receipts.py"] });
+// the live demo repo: real PRs, enriched as the distill step will
+const LIVE = "ecsquare/sensei-demo-factory";
+const liveNodes = {
+  1: [node("c:persist", "Link persistence", "concept", "ecsquare"), node("d:json", "Store links in a JSON file, not SQLite", "decision", "ecsquare"), node("d:atomic", "Write atomically with a temp file", "decision", "ecsquare")],
+  2: [node("c:expiry", "Link expiry", "concept", "ecsquare"), node("d:ttl30", "Cap link lifetime at 30 days", "decision", "ecsquare"), node("d:404", "Answer 404, not 410, for expired links", "decision", "ecsquare")],
+  3: [node("c:validation", "URL validation", "concept", "ecsquare"), node("d:schemes", "Only allow http and https links", "decision", "ecsquare"), node("c:expiry")],
+  4: [node("c:expiry"), node("d:purge", "Purge expired links at startup", "decision", "ecsquare")],
+};
+const liveSeed = [
+  [1, "Persist short links across restarts", 26 * H, 14, 1, "Links lived only in memory and vanished on restart. They are now saved to links.json.", ["Every new link rewrites the whole file"], ["shortener.py", ".gitignore"]],
+  [2, "Add optional link expiry", 25.5 * H, 9, 4, "Links can now expire after a chosen number of seconds.", ["Links saved before this change crash the redirect"], ["shortener.py"]],
+  [3, "Validate URLs and fix legacy entries crash", 25 * H, 11, 1, "Only http and https links are accepted, and old saved links no longer crash.", ["No rate limit on creating links"], ["shortener.py"]],
+  [4, "Purge expired links on startup", 24 * H, 11, 0, "Expired links are removed when the shortener starts, so the file stops growing.", ["A long-running process keeps expired links until restart"], ["shortener.py"]],
+];
+for (const [n, title, ago, add, del, summary, risks, files] of liveSeed)
+  ship({ repo: LIVE, number: n, owner: "ecsquare", agent: "claude", ago, additions: add, deletions: del, title, summary, risks, files, nodes: liveNodes[n], url: `https://github.com/${LIVE}/pull/${n}` });
+DELIVERABLES.forEach(d => d.url ??= `https://github.com/${d.repo}/pull/${d.number}`);
+
+const QUIZZES = {
+  ecsquare: [
+    { node: "d:json", kind: "Why", q: "Why did the agent store links in a JSON file instead of SQLite?", options: ["SQLite cannot run on a Sprite", "The dataset is tiny and a single file keeps the shortener free of dependencies and schemas", "JSON is faster than SQLite for lookups", "The reviewer asked for it"], answer: 1, cite: 1 },
+    { node: "d:atomic", kind: "Why", q: "What problem does writing to a temp file and swapping it in solve?", options: ["Two servers writing at once", "A crash halfway through a write leaving a corrupted file", "Slow writes on large files", "Links expiring too early"], answer: 1, cite: 1 },
+    { node: "c:expiry", kind: "How it connects", q: "Which later change fixed a crash introduced by link expiry?", options: ["Persist short links across restarts", "Validate URLs and fix legacy entries crash", "Purge expired links on startup", "None, it is still open"], answer: 1, cite: 3 },
+    { node: "d:schemes", kind: "Risk", q: "Why are javascript: links now rejected?", options: ["They are too long", "They break the JSON file", "A short link to javascript: would run code in the visitor's browser", "Browsers refuse to redirect to them anyway"], answer: 2, cite: 3 },
+    { node: "d:purge", kind: "Risk", q: "Expired links are purged at startup. What risk remains?", options: ["Purging deletes valid links", "A long-running process keeps expired links in memory until it restarts", "The purge runs on every request", "Nothing, the file can no longer grow"], answer: 1, cite: 4 },
+  ],
+  amira: [
+    { node: "d:idem24", kind: "Why", q: "Why do payment captures now carry an idempotency key?", options: ["To speed up captures", "So a retried capture cannot charge the customer twice", "To group captures by customer", "Because the card network requires it"], answer: 1, cite: 412 },
+    { node: "c:retry", kind: "How it connects", q: "Which colleague's change covers the missing dead-letter queue for webhooks?", options: ["Jonas: retry state in the checkout UI", "Priya: alert on webhook retry exhaustion", "Tom: receipt emails after capture", "Nobody's yet"], answer: 1, cite: 74 },
+    { node: "c:idem", kind: "Risk", q: "Idempotency keys live in Redis. What would bring double charges back?", options: ["A Redis flush or crash losing the keys", "A slow network", "Two refunds at once", "A schema migration"], answer: 0, cite: 412 },
+  ],
+  jonas: [
+    { node: "d:noroute", kind: "Risk", q: "Removing /api/checkout is risky for whom?", options: ["Server actions users", "Old mobile app versions that still call the route", "The analytics team", "Nobody, the route was unused"], answer: 1, cite: 1288 },
+    { node: "d:retryui", kind: "How it connects", q: "The retry state shown to customers comes from which other change?", options: ["Amira's webhook retries with backoff", "Priya's Redis persistence", "Tom's receipt emails", "It is computed in the browser"], answer: 0, cite: 409 },
+  ],
+  priya: [
+    { node: "d:aof", kind: "Why", q: "Why was Redis persistence added to the payments cluster?", options: ["To cut costs", "Idempotency keys must survive a restart or double charges return", "To speed up reads", "For compliance logs"], answer: 1, cite: 77 },
+    { node: "d:alert", kind: "Why", q: "Why an alert rather than a dead-letter queue?", options: ["Queues are not supported", "It covers the gap now, with far less to build and run", "Alerts are more reliable", "The queue already exists"], answer: 1, cite: 74 },
+  ],
+  tom: [
+    { node: "d:afterCapture", kind: "Why", q: "Why can a retried capture never send two receipts?", options: ["Emails are deduplicated by the provider", "Receipts reuse the capture's idempotency key", "Receipts are sent once a day", "Retries skip emails"], answer: 1, cite: 398 },
+  ],
+};
+const EXPLAIN = {
+  ecsquare: { prompt: "In your own words: what happens to a link saved before expiry existed, and why doesn't it crash anymore?", keywords: ["string", "legacy", "old", "never expire", "tolerant", "dict", "expires"], cite: 3 },
+  amira: { prompt: "Explain how a duplicate capture is stopped, from the retry to the response.", keywords: ["key", "idempot", "redis", "24", "same", "stored"], cite: 412 },
+  jonas: { prompt: "Explain what changed in how the checkout form submits.", keywords: ["server action", "route", "fetch", "api"], cite: 1288 },
+  priya: { prompt: "Explain what AOF with fsync every second protects, and what it doesn't.", keywords: ["second", "crash", "keys", "lose", "restart"], cite: 77 },
+  tom: { prompt: "Explain when a receipt email is sent.", keywords: ["capture", "after", "key", "once"], cite: 398 },
+};
+
+/* ============ mastery: per viewer, decays when a newer Deliverable changes a node ============ */
+// ponytail: mastery lives in this browser; moves server-side with the quiz backend
+let mastery = { "c:idem": now - 2 * D, "d:idem24": now - 2 * H, "d:retry5": now - 20 * H, "c:refunds": now - 3 * D, "c:retry": now - 2.5 * D, "c:actions": now - 4 * H, "c:events": now - 4 * D, "c:redis": now - 5 * H, "d:aof": now - 5 * H };
+try { mastery = JSON.parse(localStorage.getItem("sensei.mastery.v2")) || mastery; } catch {}
+const saveMastery = () => { try { localStorage.setItem("sensei.mastery.v2", JSON.stringify(mastery)); } catch {} };
+const lastChanged = id => Math.max(0, ...DELIVERABLES.filter(d => d.nodes.includes(id)).map(d => +new Date(d.merged_at)));
+const nodeState = id => !mastery[id] ? "new" : mastery[id] >= lastChanged(id) ? "known" : "rusty";
+const factoryNodes = owner => Object.values(NODES).filter(n => n.owner === owner);
+function factoryMastery(owner) {
+  const ns = factoryNodes(owner), known = ns.filter(n => nodeState(n.id) === "known").length;
+  return { pct: ns.length ? Math.round(known / ns.length * 100) : 0, known, total: ns.length, rusty: ns.filter(n => nodeState(n.id) === "rusty").length };
+}
+const BELTS = [["white", 0], ["yellow", 20], ["green", 40], ["blue", 60], ["brown", 80], ["black", 95]];
+function beltFor(pct) {
+  let i = BELTS.length - 1; while (BELTS[i][1] > pct) i--;
+  const next = BELTS[i + 1], stripes = next ? Math.min(4, Math.floor((pct - BELTS[i][1]) / ((next[1] - BELTS[i][1]) / 4) )) : 4;
+  return { name: BELTS[i][0], stripes, next: next && next[0] };
+}
+function beltSVG(pct, label) {
+  const b = beltFor(pct), c = `var(--belt-${b.name})`, tip = b.name === "black" ? "#b8222b" : "var(--belt-black)";
+  const stripes = Array.from({ length: b.stripes }, (_, i) => `<rect x="${176 - i * 7}" y="17" width="3.5" height="14" fill="#fff"/>`).join("");
+  return `<svg class="belt" viewBox="0 0 200 64" role="img" aria-label="${esc(label || `${b.name} belt, ${b.stripes} stripes`)}">
+    <rect x="2" y="14" width="196" height="20" rx="3" fill="${c}" stroke="#00000022"/>
+    <rect x="160" y="14" width="34" height="20" fill="${tip}"/>${stripes}
+    <path d="M90 30 L78 62 L89 63 L98 32Z M110 30 L122 62 L111 63 L102 32Z" fill="${c}" stroke="#00000030"/>
+    <rect x="89" y="10" width="22" height="28" rx="4" fill="${c}" stroke="#00000040"/></svg>`;
+}
+
+
+/* ============ helpers ============ */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function ago(t) { const s = (Date.now() - new Date(t)) / 1000; return s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; }
+const nameOf = id => id === "you" ? "You" : (COLLEAGUES[id] || { name: id }).name;
+const firstName = id => nameOf(id).split(" ")[0];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+function face(id, size = 38) {
+  if (id === "you") return `<span class="face" style="width:${size}px;height:${size}px;background:var(--gold);color:#1a1300" aria-hidden="true">You</span>`;
+  const c = COLLEAGUES[id] || { name: id, color: "#5d6475" };
+  return c.avatar ? `<span class="face" style="width:${size}px;height:${size}px;background-image:url(${esc(c.avatar)})" aria-hidden="true"></span>`
+    : `<span class="face" style="width:${size}px;height:${size}px" aria-hidden="true">${esc(c.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span>`;
+}
+const agentTag = a => `<span class="agent"><i style="background:var(--${a})"></i>${esc(AGENTS[a] || a)}</span>`;
+const sorted = () => [...DELIVERABLES].sort((a, b) => new Date(b.merged_at) - new Date(a.merged_at));
+const owners = () => Object.keys(COLLEAGUES).filter(o => DELIVERABLES.some(d => d.owner === o));
+const byNumber = (owner, n) => DELIVERABLES.find(d => d.owner === owner && d.number === n) || DELIVERABLES.find(d => d.number === n);
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+let lastSeen = load("sensei.lastSeen", Date.now() - 20 * H);
+const fresh = d => +new Date(d.merged_at) > lastSeen;
+const overallPct = () => Math.round(owners().reduce((s, o) => s + factoryMastery(o).pct, 0) / owners().length);
+
+/* ============ leaderboard (other learners are demo data) ============ */
+let bonus = load("sensei.bonus", 0);
+const LEARNERS = { priya: { week: 420, factory: { amira: 70, jonas: 55, tom: 60, ecsquare: 40 } }, amira: { week: 380, factory: { jonas: 45, priya: 80, tom: 75, ecsquare: 20 } },
+  jonas: { week: 260, factory: { amira: 50, priya: 35, tom: 30, ecsquare: 10 } }, tom: { week: 150, factory: { amira: 65, jonas: 20, priya: 25, ecsquare: 0 } } };
+const yourWeek = () => 200 + bonus;
+function ranking(factory) {
+  const rows = Object.entries(LEARNERS).filter(([id]) => id !== factory).map(([id, l]) => ({ id, score: factory ? l.factory[factory] ?? 0 : l.week }));
+  rows.push({ id: "you", score: factory ? factoryMastery(factory).pct : yourWeek() });
+  return rows.sort((a, b) => b.score - a.score);
+}
+const yourRank = f => ranking(f).findIndex(r => r.id === "you") + 1;
+const ordinal = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+
+/* ============ state ============ */
+let scope = null;           // null = everyone, else a Factory owner id
+let boardTab = "week";
+let quiz = null;
+const stream = () => document.getElementById("stream");
+
+/* ============ chat primitives ============ */
+function say(html, from = "sensei") {
+  const el = document.createElement("div");
+  el.className = `msg ${from === "me" ? "me" : ""}`;
+  el.innerHTML = from === "me" ? `<div class="bubble">${html}</div>` : `<span class="sensei-face" aria-hidden="true">師</span><div class="bubble">${html}</div>`;
+  stream().appendChild(el);
+  stream().scrollTop = stream().scrollHeight;
+  return el.querySelector(".bubble");
+}
+async function think(ms = 450) {
+  const t = say(`<span class="typing" aria-label="Sensei is thinking"><span></span><span></span><span></span></span>`);
+  await new Promise(r => setTimeout(r, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms));
+  t.closest(".msg").remove();
+}
+function changeRow(d) {
+  return `<div class="change">${face(d.owner, 30)}<div><a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
+    <div class="small muted">${esc(firstName(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
+    <p class="small" style="margin:4px 0 0">${esc(d.summary)}</p>
+    <div class="tags">${d.nodes.map(id => `<span class="tag ${nodeState(id) === "known" ? "known" : ""}">${esc(NODES[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${esc(r)}</span>`).join("")}</div></div>
+    <span class="when">${ago(d.merged_at)}</span></div>`;
+}
+
+/* ============ what Sensei can do ============ */
+async function briefing() {
+  await think();
+  const ds = sorted().filter(d => !scope || d.owner === scope), news = ds.filter(fresh);
+  const intro = scope
+    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} changes across ${new Set(ds.map(d => d.repo)).size} repo${new Set(ds.map(d => d.repo)).size > 1 ? "s" : ""}. You hold a <b>${beltFor(factoryMastery(scope).pct).name} belt</b> here, ${factoryMastery(scope).pct}% understood.${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
+    : `<h3>${news.length ? `${news.length} changes landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleagues ship with agents across ${REPOS.length} repos. You understand ${overallPct()}% of it and rank ${ordinal(yourRank())} on the team this week.</p>`;
+  say(intro + (news.length ? news : ds).slice(0, 4).map(changeRow).join(""));
+}
+async function risks() {
+  await think();
+  const ds = sorted().filter(d => (!scope || d.owner === scope) && d.risks.length).slice(0, 5);
+  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0])}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks flagged.</p>"}`);
+}
+async function leaderboardCard() {
+  await think(300);
+  const f = scope, rows = ranking(f);
+  say(`<h3>${f ? `Who understands ${esc(firstName(f))}'s factory best` : "Team leaderboard this week"}</h3><ol class="board">${boardRows(rows, f)}</ol>
+    <p class="small muted" style="margin-top:8px">${f ? "Ranked by how much of the factory each person understands." : "Points come from quiz answers. Ideas that change need relearning to keep their points."}</p>`);
+}
+const boardRows = (rows, f) => rows.map((r, i) => `<li class="${r.id === "you" ? "you" : ""}"><span class="pos">${i + 1}</span>${face(r.id, 30)}<span>${esc(r.id === "you" ? "You" : nameOf(r.id))}</span><span class="pts">${r.score}${f ? "%" : " pts"}</span></li>`).join("");
+
+let graphs = [];
+async function graphCard() {
+  await think(300);
+  const b = say(`<h3>${scope ? `How ${esc(firstName(scope))}'s work connects` : "The change graph"}</h3><p class="small muted">Big circles are colleagues, small ones are changes, diamonds are ideas. Gold ideas are ones you understand. Tap anything to ask about it.</p><div class="graphcard"></div>`);
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const ds = DELIVERABLES.filter(d => !scope || d.owner === scope || d.nodes.some(id => DELIVERABLES.some(x => x.owner === scope && x.nodes.includes(id))));
+  const els = [], seen = new Set(), add = (id, data) => { if (!seen.has(id)) { seen.add(id); els.push({ data: { id, ...data } }); } };
+  for (const d of ds) {
+    const pid = `pr:${d.url}`;
+    add(`o:${d.owner}`, { label: firstName(d.owner), kind: "colleague", color: COLLEAGUES[d.owner].color });
+    add(pid, { label: d.title, kind: "change", color: v(`--${d.agent}`) });
+    els.push({ data: { source: `o:${d.owner}`, target: pid } });
+    for (const id of d.nodes) { add(id, { label: NODES[id].name, kind: "idea", state: nodeState(id), color: v("--line") }); els.push({ data: { source: pid, target: id } }); }
+  }
+  const cy = cytoscape({ container: b.querySelector(".graphcard"), elements: els, wheelSensitivity: 0.25, userZoomingEnabled: true,
+    layout: { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 70, padding: 20, componentSpacing: 50 }, style: graphStyle() });
+  cy.on("tap", "node", e => { const d = e.target.data(); send(d.kind === "colleague" ? `What did ${d.label}'s agents ship?` : `Tell me about ${d.label}`); });
+  graphs.push(cy);
+}
+function graphStyle() {
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  return [
+      { selector: "node", style: { label: "data(label)", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 12, color: v("--muted"), "text-valign": "bottom", "text-margin-y": 4, "text-wrap": "ellipsis", "text-max-width": 120, "background-color": "data(color)", "min-zoomed-font-size": 8 } },
+      { selector: "node[kind='colleague']", style: { width: 48, height: 48, "font-size": 15, "font-weight": 600, color: v("--ink") } },
+      { selector: "node[kind='change']", style: { width: 22, height: 22 } },
+      { selector: "node[kind='idea']", style: { shape: "diamond", width: 26, height: 26, "border-width": 2, "border-color": v("--muted") } },
+      { selector: "node[state='known']", style: { "background-color": v("--gold"), "border-color": "#9c740f", "border-width": 3 } },
+      { selector: "node[state='rusty']", style: { "border-color": v("--hanko"), "border-width": 3 } },
+      { selector: "edge", style: { width: 1.4, "line-color": v("--line"), "curve-style": "haystack" } },
+      { selector: "node[kind='colleague']", style: { "background-color": v("--ink") } },
+      { selector: "node[kind='idea'][state!='known']", style: { "background-color": v("--line") } },
+  ];
+}
+async function answer(q) {
+  await think(600);
+  const words = q.toLowerCase().match(/[a-z]{4,}/g) || [];
+  const named = owners().find(o => q.toLowerCase().includes(firstName(o).toLowerCase()));
+  const pool = DELIVERABLES.filter(d => !scope || d.owner === scope || named);
+  const hits = pool.map(d => { const hay = `${d.title} ${d.summary} ${d.risks.join(" ")} ${d.nodes.map(id => NODES[id].name).join(" ")} ${d.repo}`.toLowerCase();
+    return [d, words.filter(w => hay.includes(w.slice(0, 5))).length + (named === d.owner ? 3 : 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that yet. Try a colleague's name, a feature or a risk.</p>`);
+  const ideas = [...new Set(hits.flatMap(d => d.nodes))].slice(0, 3).map(id => NODES[id].name);
+  const r = hits[0].risks[0];
+  say(`<p>${hits.length > 1 ? `${hits.length} changes are relevant` : "One change is relevant"}${ideas.length ? `, tied together by <b>${ideas.map(esc).join("</b>, <b>")}</b>` : ""}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}.` : ""}</p>${hits.map(changeRow).join("")}`);
+}
+
+/* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
+function gapSeries(o) {
+  const days = 7, ideas = Object.values(NODES).filter(n => !o || n.owner === o).map(n => n.id), out = [];
+  const end0 = new Date(); end0.setHours(23, 59, 59, 999);
+  for (let i = days - 1; i >= 0; i--) {
+    const t = Math.min(Date.now(), +end0 - i * D), dayStart = +end0 - (i + 1) * D;
+    const touching = id => DELIVERABLES.filter(d => d.nodes.includes(id) && +new Date(d.merged_at) <= t);
+    const shippedIds = ideas.filter(id => touching(id).length);
+    const known = shippedIds.filter(id => mastery[id] && mastery[id] <= t && mastery[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
+    const changes = DELIVERABLES.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
+    out.push({ date: new Date(t), shipped: shippedIds.length, known, changes });
+  }
+  return out;
+}
+const dayLabel = d => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+function gapChart(series) {
+  const W = 640, H = 220, L = 34, R = 92, T = 12, B = 26, n = series.length;
+  const max = Math.max(4, ...series.map(p => p.shipped)), x = i => L + i * (W - L - R) / (n - 1), y = v => T + (H - T - B) * (1 - v / max);
+  const line = k => series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
+  const area = series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.shipped).toFixed(1)}`).join("") + series.slice().reverse().map((p, j) => `L${x(n - 1 - j).toFixed(1)},${y(p.known).toFixed(1)}`).join("") + "Z";
+  const ticks = [0, Math.round(max / 2), max], last = series[n - 1];
+  const pid = "hatch" + Math.random().toString(36).slice(2, 7);
+  return `<div class="legend"><span><i style="background:var(--s-shipped)"></i>Ideas shipped</span><span><i style="background:var(--s-known)"></i>Ideas you understand</span><span><i style="background:repeating-linear-gradient(45deg,var(--s-shipped) 0 2px,transparent 2px 5px);height:10px;opacity:.6"></i>Your gap</span></div>
+  <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ideas shipped versus ideas you understand over ${n} days. Today: ${last.shipped} shipped, ${last.known} understood.">
+    <defs><pattern id="${pid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="6" fill="var(--s-shipped)" opacity=".35"/></pattern></defs>
+    ${ticks.map(t => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join("")}
+    ${series.map((p, i) => `<text class="axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(dayLabel(p.date))}</text>`).join("")}
+    <path d="${area}" fill="url(#${pid})"/>
+    <path d="${line("shipped")}" fill="none" stroke="var(--s-shipped)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="${line("known")}" fill="none" stroke="var(--s-known)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(n - 1)}" cy="${y(last.shipped)}" r="4" fill="var(--s-shipped)" stroke="var(--surface)" stroke-width="2"/><circle cx="${x(n - 1)}" cy="${y(last.known)}" r="4" fill="var(--s-known)" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${x(n - 1) + 10}" y="${y(last.shipped) + 4}" font-size="12" fill="var(--ink)">${last.shipped} shipped</text>
+    <text x="${x(n - 1) + 10}" y="${Math.max(y(last.known) + 4, y(last.shipped) + 20)}" font-size="12" fill="var(--ink)">${last.known} known</text>
+    <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="3 3" opacity="0"/>
+    ${series.map((p, i) => `<rect class="hit" data-i="${i}" data-y="${y(p.shipped).toFixed(1)}" x="${x(i) - (W - L - R) / (n - 1) / 2}" y="${T}" width="${(W - L - R) / (n - 1)}" height="${H - T - B}"/>`).join("")}
+  </svg><div class="tip"></div></div>`;
+}
+function speedChart(series) {
+  const W = 640, H = 96, L = 34, R = 92, T = 8, B = 22, n = series.length, max = Math.max(2, ...series.map(p => p.changes));
+  const step = (W - L - R) / (n - 1), bw = Math.min(28, step * 0.55), y = v => T + (H - T - B) * (1 - v / max), base = H - B;
+  const bar = (cx, v) => { if (!v) return ""; const top = y(v), r = Math.min(4, (base - top) / 2), l = cx - bw / 2, rr = cx + bw / 2;
+    return `<path d="M${l},${base}V${top + r}Q${l},${top} ${l + r},${top}H${rr - r}Q${rr},${top} ${rr},${top + r}V${base}Z" fill="var(--muted)"/>`; };
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Changes shipped per day">
+    <line class="grid" x1="${L}" x2="${W - R}" y1="${base}" y2="${base}"/>
+    ${series.map((p, i) => bar(L + i * step, p.changes)).join("")}
+    ${series.map((p, i) => p.changes ? `<text x="${L + i * step}" y="${y(p.changes) - 4}" font-size="11" fill="var(--muted)" text-anchor="middle">${p.changes}</text>` : "").join("")}
+    ${series.map((p, i) => `<text class="axis" x="${L + i * step}" y="${H - 6}" text-anchor="middle">${esc(dayLabel(p.date))}</text>`).join("")}
+  </svg></div>`;
+}
+async function gapCard() {
+  await think(400);
+  const s = gapSeries(scope), first = s[0], last = s[s.length - 1], gap = last.shipped - last.known, grew = gap - (first.shipped - first.known);
+  const week = s.reduce((a, p) => a + p.changes, 0), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
+  const verdict = shippedWeek > learned ? `${scope ? esc(firstName(scope)) + "'s factory" : "Your team"} ships ideas faster than you learn them.` : "You're learning as fast as they ship.";
+  const b = say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3>
+    <div class="stat"><div><b>${gap}</b><span>ideas you don't know yet</span></div><div><b>${grew > 0 ? "+" : ""}${grew}</b><span>gap change this week</span></div><div><b>${week}</b><span>changes shipped this week</span></div></div>
+    <p class="small">${verdict} ${gap ? `A quiz on ${scope ? "this factory" : "the factory you know least"} closes it fastest.` : ""}</p>
+    ${gapChart(s)}
+    <h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}
+    <details class="table"><summary>Show as a table</summary><table><tr><th>Day</th><th>Changes</th><th>Ideas shipped</th><th>You understand</th><th>Gap</th></tr>${s.map(p => `<tr><td>${esc(dayLabel(p.date))}</td><td>${p.changes}</td><td>${p.shipped}</td><td>${p.known}</td><td>${p.shipped - p.known}</td></tr>`).join("")}</table></details>`);
+  const chart = b.querySelector(".chart"), tip = chart.querySelector(".tip"), cross = chart.querySelector(".cross"), svg = chart.querySelector("svg");
+  chart.querySelectorAll(".hit").forEach(h => {
+    const show = () => { const p = s[+h.dataset.i], bx = h.getBBox(), cx = bx.x + bx.width / 2, k = svg.getBoundingClientRect().width / 640;
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", 1);
+      tip.innerHTML = `<b>${esc(dayLabel(p.date))}</b><br>${p.shipped} shipped, ${p.known} understood<br>Gap ${p.shipped - p.known}, ${p.changes} change${p.changes === 1 ? "" : "s"} that day`;
+      tip.style.left = `${cx * k}px`; tip.style.top = `${(+h.dataset.y - 10) * k}px`; tip.style.opacity = 1; };
+    h.addEventListener("mouseenter", show); h.addEventListener("click", show);
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); });
+}
+
+/* ============ quiz, inside the chat ============ */
+async function startQuiz() {
+  const o = scope && QUIZZES[scope] ? scope : owners().filter(x => QUIZZES[x]).sort((a, b) => factoryMastery(a).pct - factoryMastery(b).pct)[0];
+  if (o !== scope) await choose(o, false);
+  quiz = { owner: o, i: 0, right: 0, before: factoryMastery(o).pct, rankBefore: yourRank() };
+  await think(300);
+  say(`<p>${QUIZZES[o].length + 1} questions on <b>${esc(nameOf(o))}'s factory</b>. Each right answer earns 20 points and locks in that idea.</p>`);
+  askQuestion();
+}
+async function askQuestion() {
+  const qs = QUIZZES[quiz.owner];
+  if (quiz.i === qs.length) return askExplain();
+  await think(350);
+  const q = qs[quiz.i], b = say(`<div class="qkind">${esc(q.kind)}, question ${quiz.i + 1} of ${qs.length + 1}</div><div class="qtext">${esc(q.q)}</div><div class="options">${q.options.map((o, k) => `<button class="option" data-k="${k}">${esc(o)}</button>`).join("")}</div>`);
+  b.querySelectorAll(".option").forEach(btn => btn.onclick = () => {
+    const k = +btn.dataset.k, ok = k === q.answer;
+    b.querySelectorAll(".option").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); else if (x === btn) x.classList.add("wrong"); });
+    if (ok) { quiz.right++; mastery[q.node] = Date.now(); saveMastery(); bonus += 20; store("sensei.bonus", bonus); }
+    const d = byNumber(quiz.owner, q.cite);
+    say(`<p><b>${ok ? "Right." : "Not quite."}</b> From <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>: ${esc(d.summary)}</p>`);
+    quiz.i++; renderSides(); askQuestion();
+  });
+  b.querySelector(".option").focus({ preventScroll: true });
+}
+async function askExplain() {
+  await think(350);
+  const e = EXPLAIN[quiz.owner], b = say(`<div class="qkind">Explain it back, question ${QUIZZES[quiz.owner].length + 1} of ${QUIZZES[quiz.owner].length + 1}</div><div class="qtext">${esc(e.prompt)}</div>
+    <form><textarea aria-label="Your explanation" placeholder="Write it as you would to a teammate"></textarea><button class="btn">Check my explanation</button></form>`);
+  b.querySelector("form").onsubmit = ev => {
+    ev.preventDefault();
+    const t = b.querySelector("textarea").value; if (!t.trim()) return;
+    b.querySelector("form").innerHTML = `<p class="small muted" style="margin-top:8px">You wrote: ${esc(t)}</p>`;
+    // ponytail: keyword check stands in for Claude grading until the knowledge step
+    const hit = e.keywords.filter(k => t.toLowerCase().includes(k)), ok = hit.length >= 2;
+    if (ok) { quiz.right++; byNumber(quiz.owner, e.cite).nodes.forEach(id => mastery[id] = Date.now()); saveMastery(); bonus += 40; store("sensei.bonus", bonus); }
+    say(`<p><b>${ok ? "Solid explanation." : "Close, but it misses the key point."}</b> ${ok ? "That earns 40 points." : `Sensei looked for ${esc(e.keywords.filter(k => !hit.includes(k)).slice(0, 3).join(", "))}.`}</p>`);
+    finishQuiz();
+  };
+  b.querySelector("textarea").focus({ preventScroll: true });
+}
+async function finishQuiz() {
+  await think(500);
+  const o = quiz.owner, after = factoryMastery(o).pct, b0 = beltFor(quiz.before), b1 = beltFor(after), total = QUIZZES[o].length + 1, rank = yourRank();
+  say(`<h3>${b1.name !== b0.name ? `${cap(b1.name)} belt earned` : `${quiz.right} of ${total} right`}</h3><div class="${b1.name !== b0.name ? "promo" : ""}">${beltSVG(after)}</div>
+    <p style="margin-top:8px">You now understand ${after}% of ${esc(nameOf(o))}'s factory, up from ${quiz.before}%.${rank < quiz.rankBefore ? ` You moved up to <b>${ordinal(rank)}</b> on the team leaderboard.` : ""}</p>`);
+  quiz = null; renderSides(); renderChips();
+}
+
+/* ============ input ============ */
+async function send(text) {
+  text = text.trim(); if (!text) return;
+  say(esc(text), "me");
+  const t = text.toLowerCase();
+  if (/quiz|test me|train|dojo/.test(t)) return startQuiz();
+  if (/gap|behind|speed|pace|keep up|falling/.test(t)) return gapCard();
+  if (/leader|rank|board|score/.test(t)) return leaderboardCard();
+  if (/graph|map|connect/.test(t) && !/tell me about/.test(t)) return graphCard();
+  if (/risk|worry|danger/.test(t)) return risks();
+  if (/new|brief|catch me up|what.*(ship|land|changed)/.test(t) && !owners().some(o => t.includes(firstName(o).toLowerCase()))) return briefing();
+  return answer(text);
+}
+function renderChips() {
+  const who = scope ? `${firstName(scope)}'s` : "a";
+  const chips = [["Catch me up", "Catch me up"], [`Quiz me on ${who} factory`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
+  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" ${quiz ? "disabled" : ""} data-msg="${esc(msg)}">${esc(label)}</button>`).join("");
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
+}
+document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); send(i.value); i.value = ""; };
+
+/* ============ side panes ============ */
+function renderSides() {
+  const newCount = o => DELIVERABLES.filter(d => (!o || d.owner === o) && fresh(d)).length;
+  document.getElementById("plist").innerHTML = [null, ...owners()].map(o => {
+    const pct = o ? factoryMastery(o).pct : overallPct(), n = newCount(o);
+    return `<li><button class="person" data-o="${o ?? ""}" aria-current="${scope === o}">${o ? face(o) : `<span class="face" style="background:var(--ink);color:var(--surface)" aria-hidden="true">✦</span>`}
+      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? esc(COLLEAGUES[o].focus) : `${REPOS.length} repos`}</span><span class="minibelt" style="background:var(--belt-${beltFor(pct).name})" title="${beltFor(pct).name} belt"></span></span>
+      ${n ? `<span class="count" aria-label="${n} new">${n}</span>` : ""}</button></li>`;
+  }).join("");
+  document.querySelectorAll(".person").forEach(p => p.onclick = () => { if (!quiz) choose(p.dataset.o || null); document.body.classList.remove("show-people"); });
+  const f = boardTab === "factory" && scope ? scope : null, pct = scope ? factoryMastery(scope).pct : overallPct();
+  const ideas = scope ? factoryNodes(scope) : [];
+  document.getElementById("context").innerHTML = `
+    <section><h2>${scope ? `Your belt on ${esc(firstName(scope))}'s factory` : "Your overall belt"}</h2>${beltSVG(pct)}<p class="small" style="margin-top:10px">${(() => { const g = gapSeries(scope), a = g[0], z = g[g.length - 1], gap = z.shipped - z.known, d = gap - (a.shipped - a.known); return `<b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a>`; })()}</p><p class="small muted">${cap(beltFor(pct).name)} belt, ${pct}% understood${beltFor(pct).next ? `. ${cap(beltFor(pct).next)} at ${BELTS.find(b => b[0] === beltFor(pct).next)[1]}%.` : "."}</p></section>
+    ${scope ? `<section><h2>Ideas to know</h2><ul class="ideas">${ideas.map(n => { const s = nodeState(n.id); return `<li class="${s}">${esc(n.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
+    <section><h2>Leaderboard</h2>${scope ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
+      <ol class="board">${boardRows(ranking(f), f)}</ol></section>`;
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { boardTab = b.dataset.tab; renderSides(); });
+  document.getElementById("headface").innerHTML = scope ? face(scope) : `<span class="sensei-face" aria-hidden="true">師</span>`;
+  document.getElementById("headtitle").textContent = scope ? `${nameOf(scope)}'s factory` : "Everyone's factories";
+  document.getElementById("headsub").textContent = scope ? `${[...new Set(DELIVERABLES.filter(d => d.owner === scope).map(d => d.repo))].join(", ")}` : `Sensei is watching ${REPOS.length} repos`;
+}
+async function choose(o, brief = true) {
+  scope = o; boardTab = o ? "factory" : "week"; renderSides(); renderChips();
+  if (brief) await briefing();
+}
+
+/* ============ live watcher: merge new real PRs into the demo world ============ */
+async function watch() {
+  const el = document.getElementById("watch");
+  try {
+    const r = await (await fetch("/api/deliverables")).json();
+    const added = [];
+    for (const d of r.deliverables) {
+      if (DELIVERABLES.some(x => x.url === d.url)) continue;
+      COLLEAGUES[d.owner] ??= { name: d.owner, focus: d.repo.split("/")[1], color: "#1e2f5c", avatar: `https://github.com/${encodeURIComponent(d.owner)}.png?size=80` };
+      const sec = n => ((d.body || "").match(new RegExp(`##\\s*${n}[^\\n]*\\n([\\s\\S]*?)(?=\\n##|$)`, "i"))?.[1] || "");
+      const x = { repo: d.repo, number: d.number, owner: d.owner, agent: d.agent || "human", merged_at: d.merged_at, additions: d.additions, deletions: d.deletions, title: d.title, url: d.url, files: d.files, nodes: [],
+        summary: sec("Summary").trim().split("\n")[0] || "Sensei hasn't read this change yet.", risks: sec("Risks").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s+|\*\*/g, "")) };
+      DELIVERABLES.push(x); added.push(x);
+    }
+    for (let i = DELIVERABLES.length - 1; i >= 0; i--) if (!DEMO_REPOS.includes(DELIVERABLES[i].repo) && !r.repos.includes(DELIVERABLES[i].repo)) DELIVERABLES.splice(i, 1);
+    REPOS.splice(0, REPOS.length, ...DEMO_REPOS, ...r.repos);
+    if (!added.length) renderSides();
+    el.innerHTML = `<span class="pulse"></span>Watching <b>${REPOS.length} repos</b>, checked ${ago(r.polled_at * 1000)}`;
+    if (added.length) { renderSides(); if (watch.started && !quiz) say(`<h3>${esc(firstName(added[0].owner))}'s factory just shipped</h3>${added.map(changeRow).join("")}`); }
+  } catch { el.innerHTML = `<span class="pulse off"></span>Watcher unreachable, showing demo data`; }
+  watch.started = true;
+}
+
+const MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+const SUN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+function applyTheme(t) {
+  if (t) document.documentElement.dataset.theme = t;
+  document.getElementById("theme").innerHTML = isDark() ? SUN : MOON;
+  graphs.forEach(cy => cy.style(graphStyle()));
+}
+const settings = document.getElementById("settings");
+let serverRepos = [];
+const DEMO_REPOS = ["acme/checkout-api", "acme/web-app", "acme/platform-infra"];
+async function openSettings() {
+  document.getElementById("repoerr").textContent = "";
+  document.getElementById("token").value = load("sensei.token", "");
+  try { const r = await (await fetch("/api/settings")).json(); serverRepos = r.repos; document.getElementById("tokenbox").hidden = !r.token_required; }
+  catch { document.getElementById("repoerr").textContent = "Sensei's server is unreachable, so repos can't be changed right now."; }
+  renderSettings(); settings.showModal();
+}
+function renderSettings() {
+  document.getElementById("repolist").innerHTML = serverRepos.map(r => `<li><a href="https://github.com/${esc(r)}" target="_blank" rel="noopener">${esc(r)}</a><button class="linkbtn" data-rm="${esc(r)}">Stop watching</button></li>`).join("")
+    || `<li class="muted">No repos yet. Add one below.</li>`;
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => saveRepos(serverRepos.filter(r => r !== b.dataset.rm), `Stopped watching ${b.dataset.rm}`));
+  const pref = load("sensei.theme", null) || "system";
+  document.querySelectorAll("[data-theme-opt]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.themeOpt === pref);
+    b.onclick = () => { const t = b.dataset.themeOpt; if (t === "system") { try { localStorage.removeItem("sensei.theme"); } catch {} delete document.documentElement.dataset.theme; applyTheme(); } else { store("sensei.theme", t); applyTheme(t); } renderSettings(); }; });
+}
+async function saveRepos(repos, done) {
+  const err = document.getElementById("repoerr"), token = document.getElementById("token").value.trim();
+  err.textContent = "Saving…"; store("sensei.token", token);
+  try {
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json", "X-Sensei-Token": token }, body: JSON.stringify({ repos }) });
+    const r = await res.json();
+    if (!res.ok) { err.textContent = r.error || "Sensei couldn't save that."; return false; }
+    serverRepos = r.repos; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. ${serverRepos.length} repo${serverRepos.length === 1 ? "" : "s"} watched now, I'll pick up their merged pull requests in a moment.</p>`); watch(); return true;
+  } catch { err.textContent = "Sensei's server is unreachable, so repos can't be changed right now."; return false; }
+}
+document.getElementById("addrepo").onsubmit = async e => {
+  e.preventDefault(); const v = e.target.repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
+  if (!v) return;
+  if (await saveRepos([...serverRepos, v], `Now watching ${v}`)) e.target.repo.value = "";
+};
+function toggleTheme() { const t = isDark() ? "light" : "dark"; store("sensei.theme", t); applyTheme(t); }
+applyTheme(load("sensei.theme", null));
+renderSides(); renderChips();
+say(`<h3>Hi, I'm Sensei.</h3><p>I read what your colleagues' agents ship and help you keep up with it. Pick a colleague on the left, ask me anything, or let me quiz you.</p>`);
+briefing(); watch(); setInterval(watch, 15000);
+if (location.hash === "#settings") openSettings();
+</script>
+</body>
+</html>
