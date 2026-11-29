@@ -29,6 +29,7 @@ Made while charting (Nov 28, before tickets existed):
 - Gamification: a Quiz per Factory asks why/connection/risk questions, mostly multiple choice plus one LLM-graded **Explain-back**. **Mastery** is shown as an overlay on the graph and decays when a newer Deliverable changes a node. A name picker, no auth.
 - [Sprites gateway mechanics for GitHub and Anthropic](issues/02-sprites-gateway-mechanics.md): the plan holds. Anthropic is a bring-your-own key, each connector needs an access policy, LLM calls must finish in under 60 s, and the distill job must hold a Sprite task (`/v1/tasks` heartbeat).
 - [Demo repos and agent-authorship signals](issues/01-demo-repos-and-agent-signals.md): demo on **PostHog/posthog-js** (145 Agent-authored Deliverables, 26 Colleagues, rich PR bodies); **getsentry/sentry-javascript** as the multi-Agent extra. Detection uses the body footer, then commit trailers, then known agent bots. Branch prefixes are ignored.
+- Demo repo changed (Nov 29): our own **[ecsquare/sensei-demo-factory](https://github.com/ecsquare/sensei-demo-factory)**, with real Claude-authored PRs that build on each other (expiry → legacy-data crash → fix). posthog-js stays the scale demo. Watcher live on the Sprite via the GitHub connector (on-demand polling, 20 s throttle).
 
 ## Not yet specified
 
