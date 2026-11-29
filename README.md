@@ -124,7 +124,7 @@ GITHUB_BASE=https://api.github.com GITHUB_TOKEN=$(gh auth token) \
 
 **Fetching.** A scheduler inside the backend checks once a minute and fetches new merges when the frequency chosen in Settings is due. It doesn't keep the Sprite awake; it catches up when the Sprite wakes.
 
-**Deploy** to the Sprite with `./deploy.sh`. It reads `SUPABASE_CONN` from `~/.sensei.env` on the Sprite.
+**Deploy** to the Sprite with `./deploy.sh`. It migrates Supabase first, then copies only `ANTHROPIC_TOKEN` from your `.env` to `~/.sensei.env` on the Sprite (mode 600) over stdin; the app loads that file at startup. Copy `.env.example` to `.env` to start.
 
 ## 🚧 Status
 

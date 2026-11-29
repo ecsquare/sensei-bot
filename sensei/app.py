@@ -1,5 +1,4 @@
 """Sensei's HTTP API and page. Run: uvicorn sensei.app:app --port 8080"""
-import re
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -8,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import scheduler, store, watcher
+from . import digest, scheduler, store, watcher
 
 
 @asynccontextmanager
@@ -29,15 +28,6 @@ def page():
     return FileResponse(Path(__file__).parent / "ui.html")
 
 
-def section(body, name):
-    m = re.search(rf"^##\s*{name}[^\n]*\n(.*?)(?=^##|\Z)", body or "", re.S | re.M | re.I)
-    return m.group(1).strip() if m else ""
-
-
-def bullets(text):
-    return [re.sub(r"\*\*", "", m) for m in re.findall(r"^\s*[-*]\s+(.+)$", text, re.M)]
-
-
 @app.get("/api/state")
 def state():
     """Everything the page shows, read from Supabase only; GitHub is fetched by the schedule.
@@ -45,7 +35,7 @@ def state():
     ponytail: whole-team reads, paginate when a team outgrows one response."""
     try:
         repos = watcher.watched_repos()
-        rows = store.select("deliverables", select="*,deliverable_ideas(idea_id)", repo=store.in_list(repos),
+        rows = store.select("deliverables", select="*,deliverable_ideas(idea_id,role)", repo=store.in_list(repos),
                             order="merged_at.desc") if repos else []
         owners = sorted({d["owner"] for d in rows})
         week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
@@ -54,8 +44,9 @@ def state():
             "deliverables": [{
                 **{k: v for k, v in d.items() if k != "deliverable_ideas"},
                 "idea_ids": [x["idea_id"] for x in d["deliverable_ideas"]],
-                "summary": (section(d["body"], "Summary").split("\n\n")[0] or d["body"].split("\n\n")[0]).strip()[:400],
-                "risks": bullets(section(d["body"], "Risks")),
+                # introduced or changed: what makes an earlier understanding of the idea stale
+                "changed_idea_ids": [x["idea_id"] for x in d["deliverable_ideas"] if x["role"] != "used"],
+                "digest": "done" if d["digested_at"] else "failed" if d["digest_attempts"] >= digest.MAX_ATTEMPTS else "pending",
             } for d in rows],
             "colleagues": store.select("colleagues", login=store.in_list(owners)) if owners else [],
             "ideas": store.select("ideas", owner=store.in_list(owners)) if owners else [],
@@ -81,8 +72,10 @@ def sync(force: bool = False):
     s = watcher.get_settings()
     if force and not watcher.is_due(s.get("last_sync_at"), 1.5, time.time()):
         return error(429, "Sensei fetched less than a minute ago. Try again shortly.")
-    ran = watcher.sync(force=force)
-    return {"ran": ran, **sync_info(watcher.get_settings())}
+    if force:  # digests can take minutes; don't hold the request open
+        watcher.sync_in_background(force=True)
+        return {"started": True, **sync_info(s)}
+    return {"ran": watcher.sync(), **sync_info(watcher.get_settings())}
 
 
 @app.post("/api/learners")
@@ -134,5 +127,5 @@ async def save_settings(request: Request):
         if removed:
             store.delete("repos", full_name=store.in_list(removed))  # cascades to their deliverables
     if set(repos) - set(current):
-        watcher.sync(force=True)  # show a newly added repo's history right away
+        watcher.sync_in_background(force=True)  # show a newly added repo's history right away
     return get_settings()

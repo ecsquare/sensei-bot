@@ -1,0 +1,263 @@
+from types import SimpleNamespace
+
+import pytest
+
+from sensei import claude, digest, watcher
+from sensei.digest import SCHEMA, prompt, save
+
+ORIGINAL_STRUCTURED = claude.structured  # captured before the autouse guard replaces it
+
+REPO = "ecsquare/demo"
+
+
+def deliverable(db, id, number, merged_at, owner="ana", attempts=0):
+    d = {"id": id, "repo": REPO, "number": number, "title": f"PR {number}", "author": owner, "owner": owner,
+         "agent": "claude", "merged_at": merged_at, "digested_at": None, "digest_attempts": attempts, "risks": []}
+    db.tables["deliverables"].append(d)
+    return d
+
+
+def idea(key, role="introduced", kind="concept", **kw):
+    return {"key": key, "name": key.replace("-", " ").title(), "kind": kind, "explanation": f"about {key}",
+            "why": "", "role": role, "note": "", **kw}
+
+
+def mcq(key, kind="why", answer=1, options=("a", "b", "c", "d")):
+    return {"idea_key": key, "kind": kind, "question": f"Why {key}?", "options": list(options), "answer": answer,
+            "explanation": "because", "key_points": []}
+
+
+def result(ideas, quiz=(), links=(), risks=()):
+    return {"summary": "Links can now expire.", "intent": "feature", "ideas": list(ideas), "risks": list(risks),
+            "links": list(links), "quiz": list(quiz)}
+
+
+@pytest.fixture
+def repo(db):
+    db.tables["repos"] = [{"full_name": REPO, "added_at": "000001"}]
+    return db
+
+
+# --- saving a digest -----------------------------------------------------------
+
+def test_first_digest_stores_ideas_roles_links_questions_and_summary(repo):
+    first = deliverable(repo, 1, 1, "2026-11-27")
+    pr2 = deliverable(repo, 2, 2, "2026-11-28")
+    save(pr2, result(
+        [idea("link-expiry"), idea("ttl-cap-30d", kind="decision", why="typos")],
+        quiz=[mcq("ttl-cap-30d"),
+              {"idea_key": "link-expiry", "kind": "explain", "question": "Explain old links", "options": [], "answer": -1,
+               "explanation": "e", "key_points": ["plain string", "no expires"]}],
+        links=[{"to_number": 1, "relation": "builds_on", "note": "extends format"},
+               {"to_number": 99, "relation": "fixes", "note": "unknown PR is ignored"}],
+        risks=[{"text": "Old links crash", "severity": "high"}]), "claude-opus-5-5")
+
+    ideas = {i["key"]: i for i in repo.tables["ideas"]}
+    assert set(ideas) == {"link-expiry", "ttl-cap-30d"}
+    assert ideas["ttl-cap-30d"]["why"] == "typos" and ideas["link-expiry"]["why"] is None
+    assert all(i["repo"] == REPO and i["owner"] == "ana" for i in ideas.values())
+    assert {(x["idea_id"], x["role"]) for x in repo.tables["deliverable_ideas"]} == {(ideas["link-expiry"]["id"], "introduced"),
+                                                                                      (ideas["ttl-cap-30d"]["id"], "introduced")}
+    assert repo.tables["deliverable_links"] == [{"from_id": 2, "to_id": first["id"], "relation": "builds_on", "note": "extends format"}]
+    kinds = sorted(q["kind"] for q in repo.tables["quiz_questions"])
+    assert kinds == ["explain", "why"]
+    explain = next(q for q in repo.tables["quiz_questions"] if q["kind"] == "explain")
+    assert explain["options"] is None and explain["answer"] is None and explain["key_points"] == ["plain string", "no expires"]
+    assert pr2["summary"] == "Links can now expire." and pr2["intent"] == "feature"
+    assert pr2["risks"] == [{"text": "Old links crash", "severity": "high"}]
+    assert pr2["digested_at"] and pr2["digest_model"] == "claude-opus-5-5" and pr2["digest_error"] is None
+
+
+def test_later_pr_changes_an_existing_idea_instead_of_duplicating_it(repo):
+    pr2 = deliverable(repo, 2, 2, "2026-11-28", owner="ana")
+    pr4 = deliverable(repo, 4, 4, "2026-11-29", owner="bob")
+    save(pr2, result([idea("link-expiry")], quiz=[mcq("link-expiry")]), "m")
+    old_question = repo.tables["quiz_questions"][0]
+
+    # Claude says "introduced" for a key that already exists: stored as a change
+    save(pr4, result([idea("link-expiry", explanation="now purged at startup")], quiz=[mcq("link-expiry", kind="risk")]), "m")
+
+    assert len(repo.tables["ideas"]) == 1
+    expiry = repo.tables["ideas"][0]
+    assert expiry["owner"] == "ana"                       # whoever introduced it keeps it
+    assert expiry["explanation"] == "now purged at startup"
+    roles = {x["deliverable_id"]: x["role"] for x in repo.tables["deliverable_ideas"]}
+    assert roles == {2: "introduced", 4: "changed"}
+    assert old_question["retired_at"]                     # its question may no longer be true
+    new_question = next(q for q in repo.tables["quiz_questions"] if q["deliverable_id"] == 4)
+    assert new_question.get("retired_at") is None
+
+
+def test_using_an_idea_links_it_without_rewriting_it(repo):
+    pr2 = deliverable(repo, 2, 2, "2026-11-28")
+    pr3 = deliverable(repo, 3, 3, "2026-11-29")
+    save(pr2, result([idea("link-expiry")]), "m")
+    save(pr3, result([idea("link-expiry", role="used", explanation="should not overwrite")]), "m")
+    assert repo.tables["ideas"][0]["explanation"] == "about link-expiry"
+    assert {x["deliverable_id"]: x["role"] for x in repo.tables["deliverable_ideas"]} == {2: "introduced", 3: "used"}
+
+
+def test_malformed_output_is_dropped_not_stored(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    save(pr, result(
+        [idea("Not A Slug"), idea("ok-key")],
+        quiz=[mcq("ok-key", answer=4), mcq("ok-key", options=("a", "b")), mcq("missing-idea"),
+              {"idea_key": "ok-key", "kind": "explain", "question": "q", "options": [], "answer": -1, "explanation": "", "key_points": []},
+              mcq("ok-key")]), "m")
+    assert [i["key"] for i in repo.tables["ideas"]] == ["ok-key"]
+    assert len(repo.tables["quiz_questions"]) == 1        # only the well-formed question survives
+
+
+def test_redigesting_replaces_that_prs_questions(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    save(pr, result([idea("a")], quiz=[mcq("a"), mcq("a")]), "m")
+    save(pr, result([idea("a")], quiz=[mcq("a")]), "m")
+    assert len(repo.tables["quiz_questions"]) == 1
+
+
+# --- the prompt -----------------------------------------------------------------
+
+def test_prompt_has_text_only_and_known_ideas():
+    d = {"repo": REPO, "number": 2, "author": "ana", "agent": "claude"}
+    pr = {"title": "Add expiry", "body": "## Summary\nLinks expire."}
+    text = prompt(d, pr, [{"commit": {"message": "Add ttl\n\nCo-Authored-By: Claude"}}],
+                  [{"filename": "shortener.py", "patch": "@@ -1 +1 @@ SECRET_CODE"}],
+                  [{"key": "link-persistence", "kind": "concept", "name": "Link persistence"}],
+                  [{"number": 1, "title": "Persist links"}])
+    assert "Links expire." in text and "Add ttl" in text and "shortener.py" in text
+    assert "SECRET_CODE" not in text                       # diffs are never sent
+    assert "link-persistence" in text and "#1: Persist links" in text
+
+
+def test_schema_requires_every_field():
+    def check(node):
+        if node.get("type") == "object":
+            assert node["additionalProperties"] is False and set(node["required"]) == set(node["properties"])
+            for v in node["properties"].values():
+                check(v)
+        if node.get("type") == "array":
+            check(node["items"])
+    check(SCHEMA)
+
+
+# --- running pending digests ----------------------------------------------------------
+
+def test_pending_digests_run_oldest_first_and_failures_are_recorded(repo, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_TOKEN", "sk-ant-oat01-test")
+    deliverable(repo, 3, 3, "2026-11-29")
+    deliverable(repo, 1, 1, "2026-11-27")
+    deliverable(repo, 2, 2, "2026-11-28", attempts=3)    # gave up after 3 attempts
+    seen = []
+
+    def fake_digest_one(d):
+        seen.append(d["number"])
+        if d["number"] == 3:
+            raise claude.ClaudeError("Claude API error 529: overloaded")
+    monkeypatch.setattr(digest, "digest_one", fake_digest_one)
+
+    assert digest.digest_pending() == 2
+    assert seen == [1, 3]
+    failed = next(d for d in repo.tables["deliverables"] if d["number"] == 3)
+    assert failed["digest_attempts"] == 1 and "overloaded" in failed["digest_error"]
+
+
+def test_temporary_errors_dont_use_up_attempts_and_stop_the_run(repo, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_TOKEN", "sk-ant-oat01-test")
+    deliverable(repo, 1, 1, "2026-11-27")
+    deliverable(repo, 2, 2, "2026-11-28")
+    seen = []
+
+    def rate_limited(d):
+        seen.append(d["number"])
+        raise claude.ClaudeError("rate limited", temporary=True)
+    monkeypatch.setattr(digest, "digest_one", rate_limited)
+    digest.digest_pending()
+    assert seen == [1]                                     # no point hammering Claude for the rest
+    assert repo.tables["deliverables"][0]["digest_attempts"] == 0
+    assert repo.tables["deliverables"][0]["digest_error"] == "rate limited"
+
+
+def test_no_token_means_no_digests(repo, monkeypatch):
+    deliverable(repo, 1, 1, "2026-11-27")
+    monkeypatch.setattr(digest, "digest_one", lambda d: pytest.fail("must not digest without a token"))
+    assert digest.digest_pending() == 0
+
+
+def test_digest_one_reads_text_then_saves(repo, github, monkeypatch):
+    d = deliverable(repo, 2, 2, "2026-11-28")
+    github["/repos/ecsquare/demo/pulls/2"] = {"title": "Add expiry", "body": "Links expire."}
+    github["/repos/ecsquare/demo/pulls/2/commits?per_page=100"] = [{"commit": {"message": "Add ttl"}}]
+    github["/repos/ecsquare/demo/pulls/2/files?per_page=100"] = [{"filename": "shortener.py"}]
+    sent = {}
+
+    def fake_structured(system, user, schema):
+        sent["user"] = user
+        return result([idea("link-expiry")]), "claude-opus-5-5"
+    monkeypatch.setattr(claude, "structured", fake_structured)
+    digest.digest_one(d)
+    assert "Links expire." in sent["user"]
+    assert d["digested_at"] and repo.tables["ideas"][0]["key"] == "link-expiry"
+
+
+def test_sync_runs_pending_digests_after_fetching(db, monkeypatch):
+    order = []
+    monkeypatch.setattr(watcher, "fetch_new", lambda: order.append("fetch"))
+    monkeypatch.setattr(digest, "digest_pending", lambda: order.append("digest"))
+    assert watcher.sync(force=True)
+    assert order == ["fetch", "digest"]
+
+
+# --- the Claude client ----------------------------------------------------------------------
+
+def fake_client(response, calls):
+    def create(**kwargs):
+        calls.append(kwargs)
+        return response
+    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+
+
+def reply(stop="end_turn", text='{"ok": true}'):
+    return SimpleNamespace(stop_reason=stop, model="claude-opus-5-5", content=[SimpleNamespace(type="text", text=text)])
+
+
+@pytest.fixture
+def real_structured(monkeypatch):
+    """Undo the autouse guard to test claude.structured itself against a fake client."""
+    monkeypatch.setattr(claude, "structured", ORIGINAL_STRUCTURED)
+    return claude
+
+
+def test_structured_parses_json_and_sends_schema_oauth_beta_and_fallbacks(real_structured, monkeypatch):
+    calls = []
+    monkeypatch.setattr(real_structured, "client", lambda: fake_client(reply(), calls))
+    data, model = real_structured.structured("sys", "user", {"type": "object"})
+    assert data == {"ok": True} and model == "claude-opus-5-5"
+    sent = calls[0]
+    assert sent["output_config"]["format"]["schema"] == {"type": "object"}
+    assert sent["betas"] == ["oauth-2025-04-20", "server-side-fallback-2026-07-01"] and sent["fallbacks"] == "default"
+
+
+@pytest.mark.parametrize("stop, message", [("refusal", "declined"), ("max_tokens", "cut off")])
+def test_structured_raises_on_refusal_and_truncation(real_structured, monkeypatch, stop, message):
+    monkeypatch.setattr(real_structured, "client", lambda: fake_client(reply(stop=stop), []))
+    with pytest.raises(real_structured.ClaudeError, match=message):
+        real_structured.structured("sys", "user", {})
+
+
+def test_client_sends_the_token_as_bearer(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_TOKEN", "sk-ant-oat01-test")
+    c = claude.client()
+    assert c.auth_token == "sk-ant-oat01-test" and c.api_key is None
+
+
+def test_env_file_loader_does_not_override_and_skips_comments(tmp_path, monkeypatch):
+    import sensei
+    f = tmp_path / "s.env"
+    f.write_text("# comment\nSENSEI_TEST_A=from-file\nSENSEI_TEST_B='quoted'\n\n")
+    monkeypatch.setenv("SENSEI_TEST_A", "already-set")
+    monkeypatch.delenv("SENSEI_TEST_B", raising=False)
+    sensei._load_env_file(f)
+    import os
+    assert os.environ["SENSEI_TEST_A"] == "already-set" and os.environ["SENSEI_TEST_B"] == "quoted"
+    sensei._load_env_file(tmp_path / "missing.env")      # a missing file is fine
+    monkeypatch.delenv("SENSEI_TEST_B")

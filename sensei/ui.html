@@ -214,7 +214,7 @@ function ingest(r) {
 
 /* ============ mastery: decays when a newer Deliverable touches an idea ============ */
 const masteryOf = lid => { const m = {}; S.mastery.filter(x => x.learner_id === lid).forEach(x => m[x.idea_id] = +new Date(x.mastered_at)); return m; };
-const lastChanged = id => Math.max(0, ...S.deliverables.filter(d => d.idea_ids.includes(id)).map(d => +new Date(d.merged_at)));
+const lastChanged = id => Math.max(0, ...S.deliverables.filter(d => d.changed_idea_ids.includes(id)).map(d => +new Date(d.merged_at)));
 const nodeState = (id, m = masteryOf(me?.id)) => !m[id] ? "new" : m[id] >= lastChanged(id) ? "known" : "rusty";
 const factoryIdeas = o => S.ideas.filter(i => !o || i.owner === o);
 function factoryMastery(o, lid = me?.id) {
@@ -287,11 +287,12 @@ async function think(ms = 350) {
 function changeRow(d) {
   return `<div class="change">${face(d.owner, 30)}<div><a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
     <div class="small muted">${esc(nameOf(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
-    ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : ""}
-    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${md(r)}</span>`).join("")}</div></div>
+    ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : `<p class="small muted" style="margin:4px 0 0">${d.digest === "failed" ? "Sensei couldn't read this change." : "Sensei is reading this change."}</p>`}
+    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}" title="${esc(IDEAS[id].explanation)}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk" title="${esc(r.severity)} risk">${r.severity === "high" ? "⚠ " : ""}${md(r.text)}</span>`).join("")}</div></div>
     <span class="when">${ago(d.merged_at)}</span></div>`;
 }
-const notRead = `Ideas, quizzes and belts appear once Sensei has read these changes.`;
+const notReadText = () => { const n = S.deliverables.filter(d => d.digest === "pending").length;
+  return n ? `Sensei is reading ${n} change${n === 1 ? "" : "s"}. Ideas, quizzes and belts appear as it finishes.` : "Ideas, quizzes and belts appear once Sensei has read these changes."; };
 
 /* ============ what Sensei can do ============ */
 async function briefing() {
@@ -301,15 +302,16 @@ async function briefing() {
   if (!ds.length) return say(`<h3>Nothing merged yet</h3><p>Sensei is watching ${S.repos.map(esc).join(", ")} and will brief you as soon as a pull request merges.</p>`);
   const m = factoryMastery(scope), repos = [...new Set(ds.map(d => d.repo))];
   const intro = scope
-    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} change${ds.length === 1 ? "" : "s"} across ${repos.length} repo${repos.length > 1 ? "s" : ""}. ${m.pct === null ? notRead : `You hold a <b>${beltFor(m.pct).name} belt</b> here, ${m.pct}% understood.`}${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
-    : `<h3>${news.length ? `${news.length} change${news.length === 1 ? "" : "s"} landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleague${owners().length === 1 ? "" : "s"} shipping with agents across ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}.${m.pct === null ? ` ${notRead}` : ` You understand ${m.pct}% of it.`}</p>`;
+    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} change${ds.length === 1 ? "" : "s"} across ${repos.length} repo${repos.length > 1 ? "s" : ""}. ${m.pct === null ? notReadText() : `You hold a <b>${beltFor(m.pct).name} belt</b> here, ${m.pct}% understood.`}${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
+    : `<h3>${news.length ? `${news.length} change${news.length === 1 ? "" : "s"} landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleague${owners().length === 1 ? "" : "s"} shipping with agents across ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}.${m.pct === null ? ` ${notReadText()}` : ` You understand ${m.pct}% of it.`}</p>`;
   say(intro + (news.length ? news : ds).slice(0, 4).map(changeRow).join("") + (news.length ? `<button class="btn" style="margin-top:10px" onclick="markSeen()">Mark as seen</button>` : ""));
 }
 function markSeen() { lastSeen = Date.now(); store("sensei.lastSeen", lastSeen); renderSides(); say(`<p>Marked everything as seen.</p>`); }
 async function risks() {
   await think();
-  const ds = mine().filter(d => d.risks.length).slice(0, 6);
-  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0])}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks are flagged in these pull requests.</p>"}`);
+  const sev = { high: 0, medium: 1, low: 2 };
+  const ds = mine().filter(d => d.risks.length).sort((a, b) => sev[a.risks[0].severity] - sev[b.risks[0].severity]).slice(0, 6);
+  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0].text)}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks are flagged in these pull requests.</p>"}`);
 }
 async function leaderboardCard() {
   await think(250);
@@ -354,11 +356,11 @@ async function answer(q) {
   const words = q.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
   const named = owners().find(o => q.toLowerCase().includes(firstName(o).toLowerCase()));
   const pool = S.deliverables.filter(d => !scope || d.owner === scope || named);
-  const hits = pool.map(d => { const hay = `${d.title} ${d.summary} ${d.body} ${d.risks.join(" ")} ${d.files.join(" ")} ${d.idea_ids.map(id => IDEAS[id]?.name).join(" ")} ${d.repo}`.toLowerCase();
+  const hits = pool.map(d => { const hay = `${d.title} ${d.summary || ""} ${d.risks.map(r => r.text).join(" ")} ${d.files.join(" ")} ${d.idea_ids.map(id => IDEAS[id]?.name).join(" ")} ${d.repo}`.toLowerCase();
     return [d, words.filter(w => hay.includes(w.slice(0, 5))).length + (named === d.owner ? 3 : 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
   if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that. Try a colleague's name, a feature, a file or a risk.</p>`);
-  const r = hits[0].risks[0];
-  say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
+  const r = hits[0].risks[0]?.text;
+  say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary || "")}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
 }
 
 /* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
@@ -367,7 +369,7 @@ function gapSeries(o) {
   const end0 = new Date(); end0.setHours(23, 59, 59, 999);
   for (let i = days - 1; i >= 0; i--) {
     const t = Math.min(Date.now(), +end0 - i * D), dayStart = +end0 - (i + 1) * D;
-    const touching = id => S.deliverables.filter(d => d.idea_ids.includes(id) && +new Date(d.merged_at) <= t);
+    const touching = id => S.deliverables.filter(d => d.changed_idea_ids.includes(id) && +new Date(d.merged_at) <= t);
     const shippedIds = ideas.filter(id => touching(id).length);
     const known = shippedIds.filter(id => m[id] && m[id] <= t && m[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
     const changes = S.deliverables.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
@@ -415,7 +417,7 @@ async function gapCard() {
   const s = gapSeries(scope), first = s[0], last = s[s.length - 1], week = s.reduce((a, p) => a + p.changes, 0);
   const speed = `<h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}`;
   if (!factoryIdeas(scope).length)
-    return say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3><div class="stat"><div><b>${week}</b><span>changes shipped this week</span></div></div><p class="small">${notRead} Until then, here's how fast changes are landing.</p>${speed}`);
+    return say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3><div class="stat"><div><b>${week}</b><span>changes shipped this week</span></div></div><p class="small">${notReadText()} Until then, here's how fast changes are landing.</p>${speed}`);
   const gap = last.shipped - last.known, grew = gap - (first.shipped - first.known), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
   const verdict = shippedWeek > learned ? `${scope ? esc(firstName(scope)) + "'s factory" : "Your team"} ships ideas faster than you learn them.` : "You're learning as fast as they ship.";
   const b = say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3>
@@ -434,7 +436,7 @@ async function gapCard() {
 }
 async function startQuiz() {
   await think(250);
-  say(`<p>${S.ideas.length ? "Quizzes are on their way." : notRead} Sensei writes the questions from what each pull request decided and risked.</p>`);
+  say(`<p>${S.ideas.length ? "Quizzes are on their way." : notReadText()} Sensei writes the questions from what each pull request decided and risked.</p>`);
 }
 
 /* ============ joining: the learner is a row in Supabase ============ */
@@ -486,8 +488,8 @@ function renderSides() {
   const g = gapSeries(scope), z = g[g.length - 1], a = g[0], gap = z.shipped - z.known, d = gap - (a.shipped - a.known);
   document.getElementById("context").innerHTML = `
     <section><h2>${me ? esc(me.name) : "You"}${scope ? ` on ${esc(firstName(scope))}'s factory` : ""}</h2>
-      ${m.pct === null ? `<p class="small muted">${notRead}</p>` : `${beltSVG(m.pct)}<p class="small" style="margin-top:10px"><b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a></p><p class="small muted">${cap(beltFor(m.pct).name)} belt, ${m.pct}% understood${beltFor(m.pct).next ? `. ${cap(beltFor(m.pct).next)} at ${BELTS.find(b => b[0] === beltFor(m.pct).next)[1]}%.` : "."}</p>`}</section>
-    ${scope && m.total ? `<section><h2>Ideas to know</h2><ul class="ideas">${factoryIdeas(scope).map(i => { const s = nodeState(i.id); return `<li class="${s}">${esc(i.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
+      ${m.pct === null ? `<p class="small muted">${notReadText()}</p>` : `${beltSVG(m.pct)}<p class="small" style="margin-top:10px"><b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a></p><p class="small muted">${cap(beltFor(m.pct).name)} belt, ${m.pct}% understood${beltFor(m.pct).next ? `. ${cap(beltFor(m.pct).next)} at ${BELTS.find(b => b[0] === beltFor(m.pct).next)[1]}%.` : "."}</p>`}</section>
+    ${scope && m.total ? `<section><h2>Ideas to know</h2><ul class="ideas">${factoryIdeas(scope).map(i => { const s = nodeState(i.id); return `<li class="${s}"><b>${esc(i.name)}</b><div class="small">${esc(i.explanation)}${i.why ? ` <span class="muted">Why: ${esc(i.why)}</span>` : ""}</div><div class="small muted">${i.kind === "decision" ? "Decision" : "Concept"}, ${s === "known" ? "you know this" : s === "rusty" ? "changed since you learned it" : "not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
     <section><h2>Leaderboard</h2>${scope && factoryIdeas(scope).length ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
       ${empty ? `<p class="small muted">${empty}</p>` : `<ol class="board">${boardRows(ranking(f), f)}</ol>`}</section>`;
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { boardTab = b.dataset.tab; renderSides(); });

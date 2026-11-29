@@ -95,7 +95,14 @@ def sync(force=False):
         except Exception as e:  # recorded and shown in the page; the next run retries
             err = str(e)[:500]
         store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
+        from . import digest  # digest imports watcher
+        digest.digest_pending()  # per-PR failures are recorded on the PR itself
         return True
+
+
+def sync_in_background(force=False):
+    """For requests: adding a repo or "Fetch now" shouldn't wait for digests."""
+    threading.Thread(target=sync, kwargs={"force": force}, daemon=True, name="sensei-sync").start()
 
 
 _available = {"at": 0.0, "repos": []}
@@ -136,7 +143,7 @@ def fetch_new():
             )
             store.upsert("colleagues", [{"login": owner, "name": owner, "avatar_url": f"https://github.com/{owner}.png"}], "login")
             store.upsert("deliverables", [{
-                "repo": repo, "number": n, "title": pr["title"], "body": pr["body"] or "",
+                "repo": repo, "number": n, "title": pr["title"],  # the description is read only when digesting
                 "url": pr["html_url"], "author": pr["user"]["login"], "owner": owner, "agent": agent,
                 "merged_at": pr["merged_at"], "additions": full["additions"], "deletions": full["deletions"],
                 "files": [f["filename"] for f in files],

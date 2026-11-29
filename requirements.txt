@@ -1,3 +1,4 @@
 # runtime (installed on the Sprite)
 fastapi==0.165.0
 uvicorn==0.55.0
+anthropic==2.14.0

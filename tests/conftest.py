@@ -17,14 +17,21 @@ class FakeStore:
     @staticmethod
     def _match(row, filters):
         for k, v in filters.items():
-            if k in ("select", "order", "limit"):
+            if k in ("select", "order", "limit", "on_conflict"):
                 continue
             op, _, arg = v.partition(".")
-            if op == "eq" and str(row.get(k)) != arg:
+            val = row.get(k)
+            if op == "eq" and str(val) != arg:
                 return False
-            if op == "in" and row.get(k) not in [x.strip('"') for x in arg.strip("()").split('","')]:
+            if op == "neq" and str(val) == arg:
                 return False
-            if op == "gte" and not str(row.get(k)) >= arg:
+            if op == "in" and str(val) not in [x.strip('"') for x in arg.strip("()").split(",")]:
+                return False
+            if op == "gte" and not str(val) >= arg:
+                return False
+            if op == "lt" and not float(val) < float(arg):
+                return False
+            if op == "is" and arg == "null" and val is not None:
                 return False
         return True
 
@@ -34,10 +41,13 @@ class FakeStore:
         rows = [dict(r) for r in self.tables[table] if self._match(r, params)]
         if "deliverable_ideas(" in params.get("select", ""):
             for r in rows:
-                r["deliverable_ideas"] = [{"idea_id": x["idea_id"]} for x in self.tables["deliverable_ideas"] if x["deliverable_id"] == r["id"]]
+                r["deliverable_ideas"] = [{"idea_id": x["idea_id"], "role": x.get("role", "used")}
+                                          for x in self.tables["deliverable_ideas"] if x["deliverable_id"] == r["id"]]
         if "order" in params:
             col, _, direction = params["order"].partition(".")
-            rows.sort(key=lambda r: r.get(col) or 0, reverse=direction == "desc")
+            rows.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
+        if "limit" in params:
+            rows = rows[:int(params["limit"])]
         return rows
 
     def upsert(self, table, rows, on_conflict):
@@ -49,7 +59,7 @@ class FakeStore:
             else:
                 if table == "repos":
                     row = {"added_at": f"{len(self.tables[table]) + 1:06}", **row}  # server_default now()
-                if table in ("deliverables", "learners", "ideas"):
+                if table in ("deliverables", "learners", "ideas", "quiz_questions"):
                     row = {"id": self.next_id[table], **row}
                     self.next_id[table] += 1
                 self.tables[table].append(dict(row))
@@ -61,6 +71,16 @@ class FakeStore:
             names = {r["full_name"] for r in gone}
             self.tables["deliverables"] = [d for d in self.tables["deliverables"] if d["repo"] not in names]
 
+    def insert(self, table, rows):
+        for row in rows:
+            self.tables[table].append({"id": self.next_id[table], **row})
+            self.next_id[table] += 1
+
+    def update(self, table, values, **filters):
+        for r in self.tables[table]:
+            if self._match(r, filters):
+                r.update(values)
+
     def request(self, method, table, params=None, body=None, prefer=None):
         assert method == "POST"
         self.upsert(table, body, params["on_conflict"])
@@ -68,10 +88,22 @@ class FakeStore:
         return [next(r for r in self.tables[table] if r[key] == body[0][key])]
 
 
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch):
+    """Tests never spend tokens: no credential, and any unpatched Claude call fails loudly."""
+    from sensei import claude
+    monkeypatch.delenv("ANTHROPIC_TOKEN", raising=False)
+    monkeypatch.setattr(claude, "_client", None)
+
+    def refuse(*a, **k):
+        raise AssertionError("a test tried to call Claude for real")
+    monkeypatch.setattr(claude, "structured", refuse)
+
+
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeStore()
-    for name in ("select", "upsert", "delete", "request"):
+    for name in ("select", "upsert", "delete", "request", "insert", "update"):
         monkeypatch.setattr(store, name, getattr(fake, name))
     fake.tables["settings"] = [{"key": "sync_every_minutes", "value": 60}]
     return fake
