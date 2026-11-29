@@ -100,7 +100,7 @@ The demo runs on [**PostHog/posthog-js**](https://github.com/PostHog/posthog-js)
 
 ```sh
 uv venv -p 3.13 .venv && uv pip install -p .venv/bin/python -r requirements-dev.txt
-.venv/bin/python test_sensei.py
+.venv/bin/python -m pytest -q        # offline: GitHub and Supabase are faked in tests/conftest.py
 ```
 
 **Database.** Supabase Postgres. The app reads and writes tables through the Sprites **Supabase connector** (PostgREST), so no database secret lives on the Sprite. The schema is managed with **Alembic**, run from your machine:
