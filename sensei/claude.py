@@ -9,9 +9,8 @@ import os
 
 import anthropic
 
-MODEL = os.environ.get("SENSEI_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("SENSEI_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("SENSEI_EFFORT", "medium")
-FALLBACKS = os.environ.get("SENSEI_FALLBACKS", "1") == "1"  # re-run a refused request on another model, server-side
 
 _client = None
 
@@ -40,15 +39,14 @@ def client():
 
 def structured(system, user, schema, max_tokens=8000):
     """One request whose answer is JSON matching `schema`. Returns (data, model that answered)."""
-    # one anthropic-beta header carries every beta, so they all go through `betas`
-    betas = ["oauth-2025-04-20"] + (["server-side-fallback-2026-07-01"] if FALLBACKS else [])
-    extra = {"fallbacks": "default"} if FALLBACKS else {}
+    # Haiku has no server-side refusal fallback; a refusal is reported on the PR instead
+    betas = ["oauth-2025-04-20"]
     try:
         r = client().beta.messages.create(
             model=MODEL, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": user}],
             output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
-            betas=betas, **extra,
+            betas=betas,
         )
     except anthropic.RateLimitError as e:
         raise ClaudeError(f"rate limited: {e.message}", temporary=True) from e

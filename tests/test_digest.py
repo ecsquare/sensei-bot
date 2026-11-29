@@ -227,14 +227,15 @@ def real_structured(monkeypatch):
     return claude
 
 
-def test_structured_parses_json_and_sends_schema_oauth_beta_and_fallbacks(real_structured, monkeypatch):
+def test_structured_parses_json_and_sends_schema_to_haiku(real_structured, monkeypatch):
     calls = []
     monkeypatch.setattr(real_structured, "client", lambda: fake_client(reply(), calls))
     data, model = real_structured.structured("sys", "user", {"type": "object"})
     assert data == {"ok": True} and model == "claude-opus-5-5"
     sent = calls[0]
     assert sent["output_config"]["format"]["schema"] == {"type": "object"}
-    assert sent["betas"] == ["oauth-2025-04-20", "server-side-fallback-2026-07-01"] and sent["fallbacks"] == "default"
+    assert sent["betas"] == ["oauth-2025-04-20"] and "fallbacks" not in sent
+    assert sent["model"] == "claude-haiku-5-5"
 
 
 @pytest.mark.parametrize("stop, message", [("refusal", "declined"), ("max_tokens", "cut off")])
