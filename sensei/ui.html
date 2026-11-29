@@ -94,7 +94,8 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .composer { padding: 10px clamp(16px, 3vw, 40px) 18px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; }
-.chip:hover { border-color: var(--muted); }
+.chip:hover:not(:disabled) { border-color: var(--muted); }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .inputrow { display: flex; gap: 8px; max-width: 760px; }
 .inputrow input { flex: 1; font: inherit; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
@@ -584,15 +585,20 @@ async function finishQuiz() {
 function askName() {
   const b = say(`<h3>Hi, I'm Sensei.</h3><p>I read what your colleagues' agents ship and help you keep up with it. What should I call you? Your name shows on the team leaderboard.</p>
     <form class="field" style="margin-top:8px"><input name="n" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name" required><button class="btn">Join</button></form><div class="err" role="alert"></div>`);
+  joinCard = b;
   b.querySelector("input").focus();
-  b.querySelector("form").onsubmit = async e => {
-    e.preventDefault();
-    const res = await fetch("/api/learners", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: e.target.n.value }) }).catch(() => null);
-    const r = res && await res.json();
-    if (!res?.ok) { b.querySelector(".err").textContent = r?.error || "Sensei's server is unreachable. Try again in a moment."; return; }
-    me = r; store("sensei.learner", me); b.querySelector("form").remove();
-    await refresh(); say(`<p>Welcome, ${esc(me.name)}. Here's what's been happening.</p>`); briefing();
-  };
+  b.querySelector("form").onsubmit = e => { e.preventDefault(); join(e.target.n.value); };
+}
+let joinCard = null;
+async function join(name) {
+  const err = joinCard?.querySelector(".err");
+  if (!name.trim()) { if (err) err.textContent = "Type your name to join."; return false; }
+  const res = await fetch("/api/learners", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+  const r = res && await res.json();
+  if (!res?.ok) { if (err) err.textContent = r?.error || "Sensei's server is unreachable. Try again in a moment."; return false; }
+  me = r; store("sensei.learner", me); joinCard?.querySelector("form")?.remove();
+  await refresh(); say(`<p>Welcome, ${esc(me.name)}. Here's what's been happening.</p>`); briefing();
+  return true;
 }
 
 /* ============ input ============ */
@@ -612,10 +618,15 @@ async function send(text) {
 }
 function renderChips() {
   const chips = [["Catch me up", "Catch me up"], [`Quiz me${scope ? ` on ${firstName(scope)}'s factory` : ""}`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
+  document.getElementById("input").placeholder = me ? "Ask Sensei about what your colleagues shipped" : "Your name, to join Sensei";
   document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me && !quizRun ? "" : "disabled"}>${esc(label)}</button>`).join("");
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
-document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); if (!me) return; send(i.value); i.value = ""; };
+document.getElementById("form").onsubmit = async e => {  // before joining, the composer takes your name
+  e.preventDefault(); const i = document.getElementById("input");
+  if (!me) { if (await join(i.value)) i.value = ""; return; }
+  send(i.value); i.value = "";
+};
 
 /* ============ side panes ============ */
 function renderSides() {
