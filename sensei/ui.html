@@ -189,6 +189,9 @@ dialog::backdrop { background: #0008; }
     <ul class="repolist" id="repolist"></ul>
     <form class="field" id="addrepo"><select name="repo" aria-label="Repository to watch" required></select><button class="btn">Add repository</button></form>
     <div class="err" id="repoerr" role="alert"></div></section>
+  <section><h3>How often Sensei fetches new pull requests</h3>
+    <div class="field"><select id="every" aria-label="Fetch frequency"></select><button class="btn" id="fetchnow" type="button">Fetch now</button></div>
+    <p class="small muted" id="lastfetch" style="margin-top:8px"></p><div class="err" id="syncerr" role="alert"></div></section>
   <section><h3>Appearance</h3><div class="seg" role="group" aria-label="Theme"><button data-theme-opt="system">System</button><button data-theme-opt="light">Light</button><button data-theme-opt="dark">Dark</button></div></section>
 </div></dialog>
 <div class="scrim" onclick="document.body.classList.remove('show-people','show-context')"></div>
@@ -495,15 +498,16 @@ function renderSides() {
 async function choose(o) { scope = o; boardTab = o ? "factory" : "week"; renderSides(); renderChips(); if (me) await briefing(); }
 
 /* ============ sync with the backend ============ */
+const EVERY = { 15: "every 15 minutes", 60: "every hour", 360: "every 6 hours", 1440: "once a day" };
+const everyText = m => EVERY[m] || `every ${m} minutes`;
 async function refresh() {
   const el = document.getElementById("watch");
   try {
     const res = await fetch("/api/state"), r = await res.json();
     if (!res.ok) throw new Error(r.error);
-    const known = new Set(S.deliverables.map(d => d.url)), added = loaded ? r.deliverables.filter(d => !known.has(d.url)) : [];
     ingest(r); loaded = true; renderSides(); renderChips();
-    el.innerHTML = r.error ? `<span class="pulse off"></span>Watch error: ${esc(r.error)}` : `<span class="pulse"></span>Watching <b>${r.repos.length} repo${r.repos.length === 1 ? "" : "s"}</b>, checked ${ago(r.polled_at * 1000)}`;
-    if (added.length && me) say(`<h3>${esc(firstName(added[0].owner))}'s factory just shipped</h3>${added.map(changeRow).join("")}`);
+    el.innerHTML = r.sync.error ? `<span class="pulse off"></span>Last fetch failed: ${esc(r.sync.error)}`
+      : `<span class="pulse"></span>Watching <b>${r.repos.length} repo${r.repos.length === 1 ? "" : "s"}</b><br>${r.sync.last_at ? `Fetched ${ago(r.sync.last_at * 1000)}` : "Not fetched yet"}, ${everyText(r.sync.every_minutes)}`;
   } catch (e) { el.innerHTML = `<span class="pulse off"></span>${esc(e.message || "Sensei's server is unreachable")}`; }
 }
 const MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
@@ -515,10 +519,10 @@ function applyTheme(t) {
   graphs.forEach(cy => cy.style(graphStyle()));
 }
 const settings = document.getElementById("settings");
-let serverRepos = [], available = [];
+let serverRepos = [], available = [], syncState = null, syncChoices = [15, 60, 360, 1440];
 async function openSettings() {
   const err = document.getElementById("repoerr"); err.textContent = "Loading your repos…";
-  try { const res = await fetch("/api/settings"), r = await res.json(); if (!res.ok) throw new Error(r.error); serverRepos = r.repos; available = r.available; err.textContent = ""; }
+  try { const res = await fetch("/api/settings"), r = await res.json(); if (!res.ok) throw new Error(r.error); serverRepos = r.repos; available = r.available; syncState = r.sync; syncChoices = r.sync_choices; err.textContent = ""; }
   catch (e) { err.textContent = e.message || "Sensei's server is unreachable, so repos can't be changed right now."; }
   renderSettings(); settings.showModal();
 }
@@ -530,6 +534,11 @@ function renderSettings() {
   sel.innerHTML = choices.length ? `<option value="">Choose a repository</option>` + choices.map(a => `<option value="${esc(a.full_name)}">${esc(a.full_name)}${a.description ? ` — ${esc(a.description.slice(0, 60))}` : ""}</option>`).join("")
     : `<option value="">${available.length ? "Sensei already watches every repo it can see" : "No public repos found through the connector"}</option>`;
   sel.disabled = btn.disabled = !choices.length;
+  const every = document.getElementById("every");
+  every.innerHTML = syncChoices.map(m => `<option value="${m}" ${syncState?.every_minutes === m ? "selected" : ""}>${cap(everyText(m))}</option>`).join("");
+  every.onchange = () => saveEvery(+every.value);
+  document.getElementById("lastfetch").textContent = syncState?.last_at ? `Last fetched ${ago(syncState.last_at * 1000)}, ${everyText(syncState.every_minutes)}.` : "Not fetched yet.";
+  document.getElementById("syncerr").textContent = syncState?.error ? `The last fetch failed: ${syncState.error}` : "";
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => saveRepos(serverRepos.filter(r => r !== b.dataset.rm), `Stopped watching ${b.dataset.rm}`));
   const pref = load("sensei.theme", null) || "system";
   document.querySelectorAll("[data-theme-opt]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.themeOpt === pref);
@@ -541,12 +550,28 @@ async function saveRepos(repos, done) {
     const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repos }) });
     const r = await res.json();
     if (!res.ok) { err.textContent = r.error || "Sensei couldn't save that."; return false; }
-    serverRepos = r.repos; available = r.available; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. Sensei is fetching their merged pull requests now.</p>`); refresh(); return true;
+    serverRepos = r.repos; available = r.available; syncState = r.sync; err.textContent = ""; renderSettings(); say(`<p>${esc(done)}. Sensei is fetching their merged pull requests now.</p>`); refresh(); return true;
   } catch { err.textContent = "Sensei's server is unreachable, so repos can't be changed right now."; return false; }
 }
 document.getElementById("addrepo").onsubmit = async e => {
   e.preventDefault(); const v = e.target.repo.value;
   if (v) await saveRepos([...serverRepos, v], `Now watching ${v}`);
+};
+async function saveEvery(m) {
+  const err = document.getElementById("syncerr"); err.textContent = "Saving…";
+  try {
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sync_every_minutes: m }) }), r = await res.json();
+    if (!res.ok) { err.textContent = r.error || "Sensei couldn't save that."; return; }
+    syncState = r.sync; err.textContent = ""; renderSettings(); refresh();
+  } catch { err.textContent = "Sensei's server is unreachable right now."; }
+}
+document.getElementById("fetchnow").onclick = async () => {
+  const err = document.getElementById("syncerr"), b = document.getElementById("fetchnow"); b.disabled = true; err.textContent = "Fetching…";
+  try {
+    const res = await fetch("/api/sync?force=true", { method: "POST" }), r = await res.json();
+    if (!res.ok) { err.textContent = r.error; return; }
+    syncState = { ...syncState, ...r }; renderSettings(); refresh();
+  } catch { err.textContent = "Sensei's server is unreachable right now."; } finally { b.disabled = false; }
 };
 function toggleTheme() { const t = isDark() ? "light" : "dark"; store("sensei.theme", t); applyTheme(t); }
 applyTheme(load("sensei.theme", null));

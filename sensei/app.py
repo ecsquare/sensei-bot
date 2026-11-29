@@ -1,5 +1,6 @@
 """Sensei's HTTP API and page. Run: uvicorn sensei.app:app --port 8080"""
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,8 +32,9 @@ def bullets(text):
 
 @app.get("/api/state")
 def state():
-    """Everything the page shows. ponytail: whole-team reads, paginate when a team outgrows one response."""
-    watcher.poll()
+    """Everything the page shows, read from Supabase only; GitHub is fetched by the schedule.
+
+    ponytail: whole-team reads, paginate when a team outgrows one response."""
     try:
         repos = watcher.watched_repos()
         rows = store.select("deliverables", select="*,deliverable_ideas(idea_id)", repo=store.in_list(repos),
@@ -52,10 +54,27 @@ def state():
             "learners": store.select("learners", select="id,name"),
             "mastery": store.select("mastery", select="learner_id,idea_id,mastered_at"),
             "points": store.select("quiz_answers", select="learner_id,points", answered_at=f"gte.{week_ago}"),
+            "sync": sync_info(watcher.get_settings()),
         }
     except store.StoreError as e:
         return error(502, f"Sensei can't reach its database: {e}")
-    return result | {"polled_at": watcher.last_poll["at"], "error": watcher.last_poll["error"]}
+    return result
+
+
+def sync_info(s):
+    return {"every_minutes": s.get("sync_every_minutes", 60), "last_at": s.get("last_sync_at"), "error": s.get("last_sync_error") or None}
+
+
+@app.post("/api/sync")
+def sync(force: bool = False):
+    """Called every 15 minutes by the scheduled GitHub Action; fetches only when the configured interval is due.
+
+    force=true is the "Fetch now" button, allowed once a minute so the public page can't hammer GitHub."""
+    s = watcher.get_settings()
+    if force and not watcher.is_due(s.get("last_sync_at"), 1.5, time.time()):
+        return error(429, "Sensei fetched less than a minute ago. Try again shortly.")
+    ran = watcher.sync(force=force)
+    return {"ran": ran, **sync_info(watcher.get_settings())}
 
 
 @app.post("/api/learners")
@@ -74,18 +93,28 @@ def get_settings():
         available = watcher.available_repos()
     except Exception:
         return error(502, "Sensei can't list repos through the GitHub connector right now.")
-    return {"repos": watcher.watched_repos(), "available": available}
+    return {"repos": watcher.watched_repos(), "available": available, "sync": sync_info(watcher.get_settings()),
+            "sync_choices": watcher.SYNC_CHOICES}
 
 
 @app.post("/api/settings")
 async def save_settings(request: Request):
-    """Anyone with the page can change the list, but only to repos the GitHub connector already sees."""
+    """Anyone with the page can change settings, but repos only to ones the GitHub connector already sees."""
     if int(request.headers.get("content-length") or 0) > 10_000:
         return error(413, "Request too large.")
+    body = await request.json()
+    if not isinstance(body, dict):
+        return error(400, "Send a JSON object.")
+    if "sync_every_minutes" in body:
+        if body["sync_every_minutes"] not in watcher.SYNC_CHOICES:
+            return error(400, f"Choose one of {', '.join(map(str, watcher.SYNC_CHOICES))} minutes.")
+        store.upsert("settings", [{"key": "sync_every_minutes", "value": body["sync_every_minutes"]}], "key")
+    if "repos" not in body:
+        return get_settings()
     try:
-        repos = watcher.clean_repos((await request.json()).get("repos"))
-    except (ValueError, AttributeError) as e:
-        return error(400, str(e) or "Send JSON like {\"repos\": [\"owner/repo\"]}.")
+        repos = watcher.clean_repos(body["repos"])
+    except ValueError as e:
+        return error(400, str(e))
     current = watcher.watched_repos()
     allowed = {a["full_name"].lower() for a in watcher.available_repos()}
     for r in set(repos) - set(current):
@@ -96,5 +125,6 @@ async def save_settings(request: Request):
         removed = [r for r in current if r not in repos]
         if removed:
             store.delete("repos", full_name=store.in_list(removed))  # cascades to their deliverables
-        watcher.last_poll["at"] = 0  # fetch the new repos on the next request
-    return {"repos": watcher.watched_repos(), "available": watcher.available_repos()}
+    if set(repos) - set(current):
+        watcher.sync(force=True)  # show a newly added repo's history right away
+    return get_settings()

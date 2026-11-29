@@ -1,5 +1,5 @@
 from sensei.store import in_list
-from sensei.watcher import clean_repos, detect
+from sensei.watcher import clean_repos, detect, is_due
 
 CLAUDE = "Fix\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 CODEX = "Fix\n\nCo-authored-by: Codex <codex@openai.com>"
@@ -20,4 +20,9 @@ for bad in (["nope"], ["a/b/c"], ["a/b;rm"], "a/b", [f"o/r{i}" for i in range(21
         pass
 
 assert in_list(["ecsquare/sensei-bot", 'we"ird']) == 'in.("ecsquare/sensei-bot","we\\"ird")'
+MIN = 60
+assert is_due(None, 60, 1000)                         # never fetched
+assert not is_due(0, 60, 59 * MIN)                     # hourly, 59 min later: wait
+assert is_due(0, 15, 14.6 * MIN)                       # 15-min tick a few seconds early still counts
+assert not is_due(0, 15, 14 * MIN)
 print("ok")

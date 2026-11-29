@@ -18,7 +18,7 @@ GITHUB_BASE = os.environ.get(
     "https://api.sprites.dev/v1/gateway/github/" + os.environ.get("GITHUB_CONN", "pUlkrR2zQmFpm6JJ3OhyOg"),
 )
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")  # only off-Sprite; the gateway injects credentials
-POLL_EVERY = 20  # seconds; polling happens on demand, so a sleeping Sprite misses nothing
+SYNC_CHOICES = (15, 60, 360, 1440)  # minutes offered in settings
 
 # Agent signals, most reliable first (see research/demo-repos branch).
 FOOTERS = {"claude": "Generated with [Claude Code]"}
@@ -71,7 +71,31 @@ def gh(path):
 
 
 lock = threading.Lock()  # ponytail: one global lock, fine for one Sprite and a handful of viewers
-last_poll = {"at": 0.0, "error": None}
+
+
+def get_settings():
+    return {r["key"]: r["value"] for r in store.select("settings")}
+
+
+def is_due(last_at, every_minutes, now):
+    """30 s of slack so a 15-minute tick never just misses a 15-minute interval."""
+    return last_at is None or now - last_at >= every_minutes * 60 - 30
+
+
+def sync(force=False):
+    """Fetch new merges if the configured interval has passed (or when forced). Returns True if it ran."""
+    with lock:
+        s = get_settings()
+        now = time.time()
+        if not force and not is_due(s.get("last_sync_at"), s.get("sync_every_minutes", 60), now):
+            return False
+        try:
+            fetch_new()
+            err = ""
+        except Exception as e:  # recorded and shown in the page; the next run retries
+            err = str(e)[:500]
+        store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
+        return True
 
 
 _available = {"at": 0.0, "repos": []}
@@ -92,38 +116,28 @@ def watched_repos():
     return [r["full_name"] for r in store.select("repos", select="full_name", order="added_at")]
 
 
-def poll():
-    """Fetch newly merged PRs into Supabase, at most once per POLL_EVERY seconds."""
-    with lock:
-        if time.time() - last_poll["at"] < POLL_EVERY:
-            return
-        last_poll["at"] = time.time()
-        try:
-            repos = watched_repos()
-            if not repos:
-                return
-            known = {(d["repo"], d["number"]) for d in store.select(
-                "deliverables", select="repo,number", repo=store.in_list(repos))}
-            for repo in repos:
-                for pr in gh(f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30"):
-                    if not pr["merged_at"] or (repo, pr["number"]) in known:
-                        continue
-                    n = pr["number"]
-                    commits = gh(f"/repos/{repo}/pulls/{n}/commits?per_page=100")
-                    files = gh(f"/repos/{repo}/pulls/{n}/files?per_page=100")
-                    full = gh(f"/repos/{repo}/pulls/{n}")  # list view lacks merged_by and line counts
-                    agent, owner = detect(
-                        pr["body"], [c["commit"]["message"] for c in commits],
-                        pr["user"]["login"], (full.get("merged_by") or {}).get("login"),
-                    )
-                    store.upsert("colleagues", [{"login": owner, "name": owner,
-                                                 "avatar_url": f"https://github.com/{owner}.png"}], "login")
-                    store.upsert("deliverables", [{
-                        "repo": repo, "number": n, "title": pr["title"], "body": pr["body"] or "",
-                        "url": pr["html_url"], "author": pr["user"]["login"], "owner": owner, "agent": agent,
-                        "merged_at": pr["merged_at"], "additions": full["additions"], "deletions": full["deletions"],
-                        "files": [f["filename"] for f in files],
-                    }], "repo,number")
-            last_poll["error"] = None
-        except Exception as e:  # keep serving what we have; the UI shows the error
-            last_poll["error"] = str(e)
+def fetch_new():
+    """Store merged PRs from watched repos that Supabase doesn't have yet."""
+    repos = watched_repos()
+    if not repos:
+        return
+    known = {(d["repo"], d["number"]) for d in store.select("deliverables", select="repo,number", repo=store.in_list(repos))}
+    for repo in repos:
+        for pr in gh(f"/repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30"):
+            if not pr["merged_at"] or (repo, pr["number"]) in known:
+                continue
+            n = pr["number"]
+            commits = gh(f"/repos/{repo}/pulls/{n}/commits?per_page=100")
+            files = gh(f"/repos/{repo}/pulls/{n}/files?per_page=100")
+            full = gh(f"/repos/{repo}/pulls/{n}")  # list view lacks merged_by and line counts
+            agent, owner = detect(
+                pr["body"], [c["commit"]["message"] for c in commits],
+                pr["user"]["login"], (full.get("merged_by") or {}).get("login"),
+            )
+            store.upsert("colleagues", [{"login": owner, "name": owner, "avatar_url": f"https://github.com/{owner}.png"}], "login")
+            store.upsert("deliverables", [{
+                "repo": repo, "number": n, "title": pr["title"], "body": pr["body"] or "",
+                "url": pr["html_url"], "author": pr["user"]["login"], "owner": owner, "agent": agent,
+                "merged_at": pr["merged_at"], "additions": full["additions"], "deletions": full["deletions"],
+                "files": [f["filename"] for f in files],
+            }], "repo,number")

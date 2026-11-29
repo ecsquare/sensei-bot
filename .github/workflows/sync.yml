@@ -1,0 +1,16 @@
+# Wakes Sensei's Sprite every 15 minutes. Sensei fetches new merges only when the
+# frequency chosen in its settings is due, so this tick never needs editing.
+name: Sensei sync
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask Sensei to fetch if due
+        run: curl -fsS --max-time 540 -X POST "${{ vars.SENSEI_URL || 'https://sensei-blv2m.sprites.app' }}/api/sync"

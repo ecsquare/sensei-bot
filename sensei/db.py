@@ -83,3 +83,9 @@ quiz_answers = Table(
     Column("answered_at", TS, nullable=False, server_default=func.now()),
     Index("quiz_answers_learner_idx", "learner_id", "answered_at"),
 )
+
+settings = Table(
+    "settings", metadata,
+    Column("key", Text, primary_key=True),
+    Column("value", JSONB, nullable=False),
+)
