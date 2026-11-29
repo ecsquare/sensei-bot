@@ -1,7 +1,5 @@
-import os
-
-os.environ["SENSEI_DB"] = ":memory:"
-from sensei import detect  # noqa: E402
+from sensei.store import in_list
+from sensei.watcher import clean_repos, detect
 
 CLAUDE = "Fix\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 CODEX = "Fix\n\nCo-authored-by: Codex <codex@openai.com>"
@@ -12,9 +10,6 @@ assert detect("", [CLAUDE], "ana", None) == ("claude", "ana")
 assert detect("", ["plain human commit"], "ana", "bob") == (None, "ana")
 assert detect("", [], "copilot-swe-agent[bot]", "bob") == ("copilot", "bob")  # bot PR: owner is the merger
 assert detect("", [], "dependabot[bot]", "bob") == (None, "dependabot[bot]")  # not a coding agent
-print("ok")
-
-from sensei import clean_repos  # noqa: E402
 
 assert clean_repos(["a/b", "https://github.com/A/B/", "c/d"]) == ["a/b", "c/d"]  # url form, case-insensitive dedupe
 for bad in (["nope"], ["a/b/c"], ["a/b;rm"], "a/b", [f"o/r{i}" for i in range(21)]):
@@ -23,4 +18,6 @@ for bad in (["nope"], ["a/b/c"], ["a/b;rm"], "a/b", [f"o/r{i}" for i in range(21
         raise AssertionError(f"accepted {bad}")
     except ValueError:
         pass
-print("repos ok")
+
+assert in_list(["ecsquare/sensei-bot", 'we"ird']) == 'in.("ecsquare/sensei-bot","we\\"ird")'
+print("ok")

@@ -1,0 +1,5 @@
+# migrations and local tooling; Alembic talks to Supabase Postgres directly
+-r requirements.txt
+sqlalchemy==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9
