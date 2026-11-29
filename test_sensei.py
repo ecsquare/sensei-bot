@@ -13,3 +13,14 @@ assert detect("", ["plain human commit"], "ana", "bob") == (None, "ana")
 assert detect("", [], "copilot-swe-agent[bot]", "bob") == ("copilot", "bob")  # bot PR: owner is the merger
 assert detect("", [], "dependabot[bot]", "bob") == (None, "dependabot[bot]")  # not a coding agent
 print("ok")
+
+from sensei import clean_repos  # noqa: E402
+
+assert clean_repos(["a/b", "https://github.com/A/B/", "c/d"]) == ["a/b", "c/d"]  # url form, case-insensitive dedupe
+for bad in (["nope"], ["a/b/c"], ["a/b;rm"], "a/b", [f"o/r{i}" for i in range(21)]):
+    try:
+        clean_repos(bad)
+        raise AssertionError(f"accepted {bad}")
+    except ValueError:
+        pass
+print("repos ok")
