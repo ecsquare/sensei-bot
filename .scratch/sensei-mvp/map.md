@@ -30,6 +30,7 @@ Made while charting (Nov 28, before tickets existed):
 - [Sprites gateway mechanics for GitHub and Anthropic](issues/02-sprites-gateway-mechanics.md): the plan holds. Anthropic is a bring-your-own key, each connector needs an access policy, LLM calls must finish in under 60 s, and the distill job must hold a Sprite task (`/v1/tasks` heartbeat).
 - [Demo repos and agent-authorship signals](issues/01-demo-repos-and-agent-signals.md): demo on **PostHog/posthog-js** (145 Agent-authored Deliverables, 26 Colleagues, rich PR bodies); **getsentry/sentry-javascript** as the multi-Agent extra. Detection uses the body footer, then commit trailers, then known agent bots. Branch prefixes are ignored.
 - Demo repo changed (Nov 29): our own **[ecsquare/sensei-demo-factory](https://github.com/ecsquare/sensei-demo-factory)**, with real Claude-authored PRs that build on each other (expiry → legacy-data crash → fix). posthog-js stays the scale demo. Watcher live on the Sprite via the GitHub connector (on-demand polling, 20 s throttle).
+- Interface (Nov 29, user feedback): **one chat-first page**. People on the left switch which Factory you're looking at, the chat with Sensei is in the middle (briefing, graph, quiz and leaderboard all appear as chat cards), and your belt, ideas and a **leaderboard** (this week / this factory) are on the right. Mastery is shown as dojo belts. Leaderboards moved into scope at the user's request. Demo data covers 5 Factories across 4 repos, merged with live watcher data.
 
 ## Not yet specified
 
@@ -40,7 +41,7 @@ Made while charting (Nov 28, before tickets existed):
 
 ## Out of scope
 
-- Streaks, XP and team leaderboards: need real identity and create social pressure between colleagues.
+- Streaks and XP.
 - Real auth (GitHub login); onboarding-newcomer and manager-oversight audiences.
 - Posting the Digest to Slack and the weekly cron (post-MVP stretch).
 - Whole-codebase structural graph (tree-sitter): Understand-Anything's territory.
