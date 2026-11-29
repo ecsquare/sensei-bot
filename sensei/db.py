@@ -45,6 +45,7 @@ deliverables = Table(
     Column("digest_model", Text),
     Column("digest_error", Text),
     Column("digest_attempts", Integer, nullable=False, server_default="0"),
+    Column("map", JSONB),  # the change map from the map-change skill
     UniqueConstraint("repo", "number"),
     CheckConstraint(f"intent in {INTENTS}", name="deliverables_intent_check"),
     Index("deliverables_merged_at_idx", "merged_at"),

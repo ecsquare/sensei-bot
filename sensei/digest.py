@@ -22,11 +22,23 @@ def skill(name):
     return text.split("---", 2)[2].strip() if text.startswith("---") else text
 
 
-SYSTEM = skill("explain-change")
+SYSTEM = skill("explain-change") + "\n\n# Also draw the change map (the `map` field)\n\n" + skill("map-change")
 
 _s = {"type": "string"}
 _list = lambda items: {"type": "array", "items": items}  # noqa: E731
 _obj = lambda props: {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}  # noqa: E731
+_state = {"type": "string", "enum": ["new", "changed", "removed", "same"]}
+_step = _obj({"part": _s, "note": _s})
+MAP = _obj({
+    "kind": {"type": "string", "enum": ["before_after", "after_only", "none"]},
+    "reason": _s,  # why there is no map, when kind is "none"
+    "parts": _list(_obj({"id": _s, "label": _s, "layer": {"type": "string", "enum": ["interface", "logic", "data", "external"]},
+                         "state": _state, "paths": _list(_s), "note": _s})),
+    "edges": _list(_obj({"from": _s, "to": _s, "label": _s, "state": _state,
+                         "when": {"type": "string", "enum": ["both", "before", "after"]}})),
+    "flows": _list(_obj({"id": _s, "title": _s, "before": _list(_step), "after": _list(_step)})),
+    "side_by_side": _obj({"before": _list(_s), "after": _list(_s)}),
+})
 SCHEMA = _obj({
     "summary": _s,
     "intent": {"type": "string", "enum": ["feature", "fix", "refactor", "security", "performance", "docs", "test", "chore"]},
@@ -39,6 +51,7 @@ SCHEMA = _obj({
     "quiz": _list(_obj({"idea_key": _s, "kind": {"type": "string", "enum": ["why", "connection", "risk", "explain"]},
                         "question": _s, "options": _list(_s), "answer": {"type": "integer"}, "explanation": _s,
                         "key_points": _list(_s)})),
+    "map": MAP,
 })
 
 
@@ -71,6 +84,8 @@ def save(d, digest, model):
     store.upsert("ideas", rows, "repo,key")
     ids = {i["key"]: i["id"] for i in store.select("ideas", select="id,key", repo=f"eq.{d['repo']}")}
 
+    store.delete("deliverable_ideas", deliverable_id=f"eq.{d['id']}")  # a re-digest replaces this PR's links
+    store.delete("deliverable_links", from_id=f"eq.{d['id']}")
     roles = [{"deliverable_id": d["id"], "idea_id": ids[i["key"]],
               "role": "changed" if i["role"] == "introduced" and i["key"] in existing else i["role"],
               "note": i["note"] or None} for i in ideas]
@@ -105,8 +120,33 @@ def save(d, digest, model):
         store.insert("quiz_questions", questions)
 
     store.update("deliverables", {"summary": digest["summary"], "intent": digest["intent"], "risks": digest["risks"],
+                                  "map": clean_map(digest["map"]),
                                   "digested_at": now, "digest_model": model, "digest_error": None},
                  id=f"eq.{d['id']}")
+
+
+def clean_map(m):
+    """Keep only what can be drawn: unique parts (at most 10), and edges and flow steps that point at them."""
+    if m["kind"] == "none":
+        return {"kind": "none", "reason": m["reason"]}
+    parts, seen = [], set()
+    for p in m["parts"]:
+        if p["id"] and p["id"] not in seen and len(parts) < 10:
+            seen.add(p["id"])
+            parts.append(p)
+    external = {p["id"] for p in parts if p["layer"] == "external"}
+    edges = [e for e in m["edges"] if e["from"] in seen and e["to"] in seen and e["from"] != e["to"]
+             and not (e["from"] in external and e["to"] in external)]  # two outside services: said in a note instead
+    flows = []
+    for f in m["flows"][:3]:
+        before = [s for s in f["before"] if s["part"] in seen] if m["kind"] == "before_after" else []
+        after = [s for s in f["after"] if s["part"] in seen]
+        if after or before:
+            flows.append({"id": f["id"], "title": f["title"], "before": before, "after": after})
+    if not parts:
+        return {"kind": "none", "reason": m["reason"] or "Nothing to draw from this change's text."}
+    return {"kind": m["kind"], "parts": parts, "edges": edges, "flows": flows,
+            "side_by_side": {"before": m["side_by_side"]["before"][:4], "after": m["side_by_side"]["after"][:4]}}
 
 
 def digest_one(d):

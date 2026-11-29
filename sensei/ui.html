@@ -95,6 +95,7 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; }
 .chip:hover { border-color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .inputrow { display: flex; gap: 8px; max-width: 760px; }
 .inputrow input { flex: 1; font: inherit; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .typing span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 4px; animation: blink 1s infinite; }
@@ -119,6 +120,16 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .tabs button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 5px; font-size: 13px; }
 .tabs button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0002; }
 .scrim { display: none; }
+.mapcard { height: 300px; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; background: var(--paper); }
+.seg.small button { padding: 4px 10px; font-size: 13px; }
+.flowbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.stepnote { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font-size: 14px; min-height: 42px; }
+.stepnote b { color: var(--muted); font-weight: 500; margin-right: 6px; }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.sbs div { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.sbs h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.sbs p { margin: 0; font: 12.5px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .sbs { grid-template-columns: 1fr; } }
 .chart { position: relative; margin-top: 6px; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart .axis { font-size: 11px; fill: var(--muted); }
@@ -289,6 +300,7 @@ function changeRow(d) {
     <div class="small muted">${esc(nameOf(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
     ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : `<p class="small muted" style="margin:4px 0 0">${d.digest === "failed" ? "Sensei couldn't read this change." : "Sensei is reading this change."}</p>`}
     <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}" title="${esc(IDEAS[id].explanation)}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk" title="${esc(r.severity)} risk">${r.severity === "high" ? "⚠ " : ""}${md(r.text)}</span>`).join("")}</div></div>
+    ${d.map?.parts?.length ? `<button class="chip" style="margin-top:8px" onclick="mapCard(${d.id})">Show what changed</button>` : ""}</div>
     <span class="when">${ago(d.merged_at)}</span></div>`;
 }
 const notReadText = () => { const n = S.deliverables.filter(d => d.digest === "pending").length;
@@ -361,6 +373,70 @@ async function answer(q) {
   if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that. Try a colleague's name, a feature, a file or a risk.</p>`);
   const r = hits[0].risks[0]?.text;
   say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary || "")}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
+}
+
+/* ============ change maps: the picture of one PR, drawn by the map-change skill ============ */
+const LAYERS = ["interface", "logic", "data", "external"];
+let maps = [];
+function mapStyle() {
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  return [
+    { selector: "node", style: { shape: "round-rectangle", width: 150, height: 44, label: "data(label)", "text-wrap": "wrap", "text-max-width": 136,
+      "text-valign": "center", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 12, color: v("--ink"),
+      "background-color": v("--surface"), "border-width": 2, "border-color": v("--muted") } },
+    { selector: "node[state='new']", style: { "border-color": v("--belt-green") } },
+    { selector: "node[state='changed']", style: { "border-color": v("--gold") } },
+    { selector: "node[state='removed']", style: { "border-color": v("--hanko"), "border-style": "dashed" } },
+    { selector: "edge", style: { width: 1.6, "line-color": v("--muted"), "target-arrow-color": v("--muted"), "target-arrow-shape": "triangle",
+      "curve-style": "bezier", label: "data(label)", "font-size": 10.5, color: v("--muted"), "text-background-color": v("--paper"),
+      "text-background-opacity": 1, "text-background-padding": 2, "text-wrap": "wrap", "text-max-width": 120 } },
+    { selector: "edge[state='new'], edge[state='changed']", style: { "line-color": v("--ink"), "target-arrow-color": v("--ink"), width: 2.2 } },
+    { selector: ".dim", style: { opacity: 0.25 } },
+    { selector: "node.active", style: { "border-width": 5, "border-color": v("--ink") } },
+  ];
+}
+function mapCard(id) {
+  const d = S.deliverables.find(x => x.id === id), m = d?.map;
+  if (!m?.parts?.length) return say(`<p>Sensei has no picture of this change${m?.reason ? `: ${esc(m.reason)}` : "."}</p>`);
+  const both = m.kind === "before_after";
+  let view = "after", flowIx = 0, step = -1, timer = null;
+  const b = say(`<h3>What changed in #${d.number} ${esc(d.title)}</h3>
+    <p class="small muted">Parts by layer, left to right: interface, logic, data, outside. Green is new, amber changed, dashed red removed.</p>
+    ${both ? `<div class="seg small" role="group" aria-label="Before or after"><button data-v="before">Before</button><button data-v="after" aria-pressed="true">After</button></div>` : ""}
+    <div class="mapcard"></div>
+    ${m.flows.length ? `<div class="flowbar"><span class="small muted">Play a flow:</span>${m.flows.map((f, i) => `<button class="chip" data-f="${i}" aria-pressed="${i === 0}">${esc(f.title)}</button>`).join("")}
+      <button class="chip" data-step="-1" aria-label="Previous step">←</button><button class="chip" data-step="1" aria-label="Next step">→</button><button class="chip" data-play>Play</button></div>
+      <div class="stepnote" aria-live="polite"></div>` : ""}
+    ${(m.side_by_side.before.length || m.side_by_side.after.length) ? `<div class="sbs">${both ? `<div><h4>Before</h4>${m.side_by_side.before.map(l => `<p>${esc(l)}</p>`).join("")}</div>` : ""}<div><h4>${both ? "After" : "Now"}</h4>${m.side_by_side.after.map(l => `<p>${esc(l)}</p>`).join("")}</div></div>` : ""}`);
+  const rows = {}, els = [];
+  for (const p of m.parts) {
+    const col = Math.max(0, LAYERS.indexOf(p.layer)), row = rows[col] = (rows[col] ?? -1) + 1;
+    els.push({ group: "nodes", data: { id: p.id, label: p.label, state: p.state }, position: { x: 90 + col * 200, y: 50 + row * 90 } });
+  }
+  m.edges.forEach((e, i) => els.push({ group: "edges", data: { id: `e${i}`, source: e.from, target: e.to, label: e.label, state: e.state, when: e.when } }));
+  const cy = cytoscape({ container: b.querySelector(".mapcard"), elements: els, layout: { name: "preset", fit: true, padding: 24 }, style: mapStyle(), wheelSensitivity: 0.25, autoungrabify: true });
+  maps.push(cy);
+  const steps = () => (m.flows[flowIx] || { before: [], after: [] })[view];
+  function show() {
+    cy.nodes().forEach(n => { const st = n.data("state"); n.style("display", (view === "before" && st === "new") || (view === "after" && st === "removed") ? "none" : "element"); });
+    cy.edges().forEach(e => e.style("display", e.data("when") === "both" || e.data("when") === view ? "element" : "none"));
+    cy.elements().removeClass("dim active");
+    const note = b.querySelector(".stepnote");
+    if (!note) return;
+    const ss = steps();
+    if (step < 0 || !ss[step]) { note.innerHTML = ss.length ? `<b>${esc(m.flows[flowIx].title)}</b>${ss.length} steps. Press → or Play.` : "This flow has no steps on this side."; return; }
+    cy.nodes().addClass("dim"); cy.edges().addClass("dim");
+    cy.getElementById(ss[step].part).removeClass("dim").addClass("active");
+    note.innerHTML = `<b>Step ${step + 1} of ${ss.length}</b>${esc(ss[step].note)}`;
+  }
+  b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; step = -1; b.querySelectorAll("[data-v]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { flowIx = +x.dataset.f; step = -1; b.querySelectorAll("[data-f]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-step]").forEach(x => x.onclick = () => { clearInterval(timer); step = Math.min(Math.max(step + +x.dataset.step, 0), steps().length - 1); show(); });
+  const play = b.querySelector("[data-play]");
+  if (play) play.onclick = () => { clearInterval(timer); step = 0; show();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    timer = setInterval(() => { if (step >= steps().length - 1) return clearInterval(timer); step++; show(); }, 1800); };
+  show();
 }
 
 /* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
@@ -463,6 +539,8 @@ async function send(text) {
   if (/gap|behind|speed|pace|keep up|falling/.test(t)) return gapCard();
   if (/leader|rank|board|score/.test(t)) return leaderboardCard();
   if (/graph|map|connect/.test(t) && !/tell me about/.test(t)) return graphCard();
+  const asked = t.match(/(?:what changed|show|map|draw).*#(\d+)/);
+  if (asked) { const d = S.deliverables.filter(x => !scope || x.owner === scope).find(x => x.number === +asked[1]); if (d) return mapCard(d.id); }
   if (/risk|worry|danger/.test(t)) return risks();
   if (/new|brief|catch me up|what.*(ship|land|changed)/.test(t) && !owners().some(o => t.includes(firstName(o).toLowerCase()))) return briefing();
   return answer(text);
@@ -480,7 +558,7 @@ function renderSides() {
   document.getElementById("plist").innerHTML = [null, ...owners()].map(o => {
     const m = factoryMastery(o), n = newCount(o);
     return `<li><button class="person" data-o="${esc(o ?? "")}" aria-current="${scope === o}">${o ? face(o) : `<span class="face" style="background:var(--ink);color:var(--surface)" aria-hidden="true">✦</span>`}
-      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? `${S.deliverables.filter(d => d.owner === o).length} changes` : `${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`}</span>${m.pct === null ? "" : `<span class="minibelt" style="background:var(--belt-${beltFor(m.pct).name})" title="${beltFor(m.pct).name} belt"></span>`}</span>
+      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? (n => `${n} change${n === 1 ? "" : "s"}`)(S.deliverables.filter(d => d.owner === o).length) : `${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`}</span>${m.pct === null ? "" : `<span class="minibelt" style="background:var(--belt-${beltFor(m.pct).name})" title="${beltFor(m.pct).name} belt"></span>`}</span>
       ${n ? `<span class="count" aria-label="${n} new">${n}</span>` : ""}</button></li>`;
   }).join("");
   document.querySelectorAll(".person").forEach(p => p.onclick = () => { choose(p.dataset.o || null); document.body.classList.remove("show-people"); });
@@ -519,6 +597,7 @@ function applyTheme(t) {
   if (t) document.documentElement.dataset.theme = t;
   document.getElementById("theme").innerHTML = isDark() ? SUN : MOON;
   graphs.forEach(cy => cy.style(graphStyle()));
+  maps.forEach(cy => cy.style(mapStyle()));
 }
 const settings = document.getElementById("settings");
 let serverRepos = [], available = [], syncState = null, syncChoices = [15, 60, 360, 1440];

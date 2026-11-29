@@ -28,9 +28,16 @@ def mcq(key, kind="why", answer=1, options=("a", "b", "c", "d")):
             "explanation": "because", "key_points": []}
 
 
-def result(ideas, quiz=(), links=(), risks=()):
+NO_MAP = {"kind": "none", "reason": "docs only", "parts": [], "edges": [], "flows": [], "side_by_side": {"before": [], "after": []}}
+
+
+def part(id, layer="logic", state="changed"):
+    return {"id": id, "label": id.title(), "layer": layer, "state": state, "paths": [f"{id}.py"], "note": ""}
+
+
+def result(ideas, quiz=(), links=(), risks=(), map=NO_MAP):
     return {"summary": "Links can now expire.", "intent": "feature", "ideas": list(ideas), "risks": list(risks),
-            "links": list(links), "quiz": list(quiz)}
+            "links": list(links), "quiz": list(quiz), "map": map}
 
 
 @pytest.fixture
@@ -134,6 +141,56 @@ def test_system_prompt_is_the_explain_change_skill():
     assert not digest.SYSTEM.startswith("---") and "name: explain-change" not in digest.SYSTEM
     assert "## Chain lines" in digest.SYSTEM and "You never see the code" in digest.SYSTEM
     assert digest.skill("map-change").startswith("A map earns its place")
+    assert "## Flows" in digest.SYSTEM                     # the map-change skill rides along
+
+
+def test_redigesting_replaces_that_prs_idea_links(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    save(pr, result([idea("old-key")]), "m")
+    save(pr, result([idea("new-key")]), "m")
+    linked = {x["idea_id"] for x in repo.tables["deliverable_ideas"] if x["deliverable_id"] == 2}
+    keys = {i["id"]: i["key"] for i in repo.tables["ideas"]}
+    assert {keys[i] for i in linked} == {"new-key"}
+
+
+# --- change maps ---------------------------------------------------------------------------------
+
+def test_change_map_is_cleaned_and_stored(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    raw = {"kind": "before_after", "reason": "",
+           "parts": [part("handler", "interface"), part("store", "data"), part("handler"), part("github", "external", "same"),
+                     part("slack", "external", "same")],
+           "edges": [{"from": "handler", "to": "store", "label": "reads links.json", "state": "changed", "when": "both"},
+                     {"from": "handler", "to": "ghost", "label": "points nowhere", "state": "new", "when": "after"},
+                     {"from": "github", "to": "slack", "label": "two outside services", "state": "same", "when": "both"},
+                     {"from": "store", "to": "store", "label": "self loop", "state": "same", "when": "both"}],
+           "flows": [{"id": "open", "title": "Open an expired link",
+                      "before": [{"part": "handler", "note": "GET /code → url"}],
+                      "after": [{"part": "handler", "note": "GET /code → entry"}, {"part": "ghost", "note": "dropped"},
+                                {"part": "store", "note": "expired → 404 ="}]}],
+           "side_by_side": {"before": ["a", "b", "c", "d", "e"], "after": ["x"]}}
+    save(pr, result([idea("link-expiry")], map=raw), "m")
+    m = pr["map"]
+    assert [p["id"] for p in m["parts"]] == ["handler", "store", "github", "slack"]        # duplicate id dropped
+    assert [(e["from"], e["to"]) for e in m["edges"]] == [("handler", "store")]            # dangling, external-external, self loop dropped
+    assert [s["part"] for s in m["flows"][0]["after"]] == ["handler", "store"]
+    assert m["flows"][0]["before"][0]["note"] == "GET /code → url"
+    assert len(m["side_by_side"]["before"]) == 4
+
+
+def test_after_only_map_has_no_before_steps(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    raw = {"kind": "after_only", "reason": "", "parts": [part("api", "interface", "new")], "edges": [],
+           "flows": [{"id": "f", "title": "Delete a note", "before": [{"part": "api", "note": "x"}], "after": [{"part": "api", "note": "DELETE /id → 204"}]}],
+           "side_by_side": {"before": [], "after": ["DELETE /id → 204"]}}
+    save(pr, result([idea("note-deletion")], map=raw), "m")
+    assert pr["map"]["flows"][0]["before"] == []
+
+
+def test_no_map_keeps_the_reason(repo):
+    pr = deliverable(repo, 2, 2, "2026-11-28")
+    save(pr, result([idea("a")]), "m")
+    assert pr["map"] == {"kind": "none", "reason": "docs only"}
 
 
 def test_schema_requires_every_field():
