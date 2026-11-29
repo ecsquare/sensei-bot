@@ -300,7 +300,7 @@ function changeRow(d) {
   return `<div class="change">${face(d.owner, 30)}<div><a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
     <div class="small muted">${esc(nameOf(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
     ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : `<p class="small muted" style="margin:4px 0 0">${d.digest === "failed" ? "Sensei couldn't read this change." : "Sensei is reading this change."}</p>`}
-    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}" title="${esc(IDEAS[id].explanation)}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk" title="${esc(r.severity)} risk">${r.severity === "high" ? "⚠ " : ""}${md(r.text)}</span>`).join("")}</div></div>
+    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}" title="${esc(IDEAS[id].explanation)}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk" title="${esc(r.severity)} risk">${r.severity === "high" ? "⚠ " : ""}${md(r.text)}</span>`).join("")}</div>
     ${d.map?.parts?.length ? `<button class="chip" style="margin-top:8px" onclick="mapCard(${d.id})">Show what changed</button>` : ""}</div>
     <span class="when">${ago(d.merged_at)}</span></div>`;
 }
