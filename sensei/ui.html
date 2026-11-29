@@ -94,7 +94,9 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .composer { padding: 10px clamp(16px, 3vw, 40px) 18px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
 .chip { flex: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; }
-.chip:hover { border-color: var(--muted); }
+.chip:hover:not(:disabled) { border-color: var(--muted); }
+.chip:disabled { opacity: .45; cursor: not-allowed; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .inputrow { display: flex; gap: 8px; max-width: 760px; }
 .inputrow input { flex: 1; font: inherit; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .typing span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 4px; animation: blink 1s infinite; }
@@ -119,6 +121,16 @@ textarea { width: 100%; min-height: 96px; font: inherit; padding: 12px; border-r
 .tabs button { flex: 1; border: 0; background: none; border-radius: 8px; padding: 5px; font-size: 13px; }
 .tabs button[aria-pressed="true"] { background: var(--surface); font-weight: 600; box-shadow: 0 1px 2px #0002; }
 .scrim { display: none; }
+.mapcard { height: 300px; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; background: var(--paper); }
+.seg.small button { padding: 4px 10px; font-size: 13px; }
+.flowbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.stepnote { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font-size: 14px; min-height: 42px; }
+.stepnote b { color: var(--muted); font-weight: 500; margin-right: 6px; }
+.sbs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.sbs div { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.sbs h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.sbs p { margin: 0; font: 12.5px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .sbs { grid-template-columns: 1fr; } }
 .chart { position: relative; margin-top: 6px; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart .axis { font-size: 11px; fill: var(--muted); }
@@ -214,7 +226,7 @@ function ingest(r) {
 
 /* ============ mastery: decays when a newer Deliverable touches an idea ============ */
 const masteryOf = lid => { const m = {}; S.mastery.filter(x => x.learner_id === lid).forEach(x => m[x.idea_id] = +new Date(x.mastered_at)); return m; };
-const lastChanged = id => Math.max(0, ...S.deliverables.filter(d => d.idea_ids.includes(id)).map(d => +new Date(d.merged_at)));
+const lastChanged = id => Math.max(0, ...S.deliverables.filter(d => d.changed_idea_ids.includes(id)).map(d => +new Date(d.merged_at)));
 const nodeState = (id, m = masteryOf(me?.id)) => !m[id] ? "new" : m[id] >= lastChanged(id) ? "known" : "rusty";
 const factoryIdeas = o => S.ideas.filter(i => !o || i.owner === o);
 function factoryMastery(o, lid = me?.id) {
@@ -287,11 +299,13 @@ async function think(ms = 350) {
 function changeRow(d) {
   return `<div class="change">${face(d.owner, 30)}<div><a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
     <div class="small muted">${esc(nameOf(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
-    ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : ""}
-    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${md(r)}</span>`).join("")}</div></div>
+    ${d.summary ? `<p class="small" style="margin:4px 0 0">${md(d.summary)}</p>` : `<p class="small muted" style="margin:4px 0 0">${d.digest === "failed" ? "Sensei couldn't read this change." : "Sensei is reading this change."}</p>`}
+    <div class="tags">${d.idea_ids.map(id => IDEAS[id] && `<span class="tag ${nodeState(id) === "known" ? "known" : ""}" title="${esc(IDEAS[id].explanation)}">${esc(IDEAS[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk" title="${esc(r.severity)} risk">${r.severity === "high" ? "⚠ " : ""}${md(r.text)}</span>`).join("")}</div></div>
+    ${d.map?.parts?.length ? `<button class="chip" style="margin-top:8px" onclick="mapCard(${d.id})">Show what changed</button>` : ""}</div>
     <span class="when">${ago(d.merged_at)}</span></div>`;
 }
-const notRead = `Ideas, quizzes and belts appear once Sensei has read these changes.`;
+const notReadText = () => { const n = S.deliverables.filter(d => d.digest === "pending").length;
+  return n ? `Sensei is reading ${n} change${n === 1 ? "" : "s"}. Ideas, quizzes and belts appear as it finishes.` : "Ideas, quizzes and belts appear once Sensei has read these changes."; };
 
 /* ============ what Sensei can do ============ */
 async function briefing() {
@@ -301,15 +315,16 @@ async function briefing() {
   if (!ds.length) return say(`<h3>Nothing merged yet</h3><p>Sensei is watching ${S.repos.map(esc).join(", ")} and will brief you as soon as a pull request merges.</p>`);
   const m = factoryMastery(scope), repos = [...new Set(ds.map(d => d.repo))];
   const intro = scope
-    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} change${ds.length === 1 ? "" : "s"} across ${repos.length} repo${repos.length > 1 ? "s" : ""}. ${m.pct === null ? notRead : `You hold a <b>${beltFor(m.pct).name} belt</b> here, ${m.pct}% understood.`}${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
-    : `<h3>${news.length ? `${news.length} change${news.length === 1 ? "" : "s"} landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleague${owners().length === 1 ? "" : "s"} shipping with agents across ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}.${m.pct === null ? ` ${notRead}` : ` You understand ${m.pct}% of it.`}</p>`;
+    ? `<h3>${esc(nameOf(scope))}'s factory</h3><p>${ds.length} change${ds.length === 1 ? "" : "s"} across ${repos.length} repo${repos.length > 1 ? "s" : ""}. ${m.pct === null ? notReadText() : `You hold a <b>${beltFor(m.pct).name} belt</b> here, ${m.pct}% understood.`}${news.length ? ` ${news.length} new since you last looked.` : ""}</p>`
+    : `<h3>${news.length ? `${news.length} change${news.length === 1 ? "" : "s"} landed since you last looked` : "You're caught up"}</h3><p>${owners().length} colleague${owners().length === 1 ? "" : "s"} shipping with agents across ${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}.${m.pct === null ? ` ${notReadText()}` : ` You understand ${m.pct}% of it.`}</p>`;
   say(intro + (news.length ? news : ds).slice(0, 4).map(changeRow).join("") + (news.length ? `<button class="btn" style="margin-top:10px" onclick="markSeen()">Mark as seen</button>` : ""));
 }
 function markSeen() { lastSeen = Date.now(); store("sensei.lastSeen", lastSeen); renderSides(); say(`<p>Marked everything as seen.</p>`); }
 async function risks() {
   await think();
-  const ds = mine().filter(d => d.risks.length).slice(0, 6);
-  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0])}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks are flagged in these pull requests.</p>"}`);
+  const sev = { high: 0, medium: 1, low: 2 };
+  const ds = mine().filter(d => d.risks.length).sort((a, b) => sev[a.risks[0].severity] - sev[b.risks[0].severity]).slice(0, 6);
+  say(`<h3>Risks worth knowing</h3>${ds.map(d => `<div class="change">${face(d.owner, 30)}<div><b style="color:var(--hanko)">${esc(d.risks[0].text)}</b><div class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</div></div><span class="when">${ago(d.merged_at)}</span></div>`).join("") || "<p>No risks are flagged in these pull requests.</p>"}`);
 }
 async function leaderboardCard() {
   await think(250);
@@ -354,11 +369,75 @@ async function answer(q) {
   const words = q.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
   const named = owners().find(o => q.toLowerCase().includes(firstName(o).toLowerCase()));
   const pool = S.deliverables.filter(d => !scope || d.owner === scope || named);
-  const hits = pool.map(d => { const hay = `${d.title} ${d.summary} ${d.body} ${d.risks.join(" ")} ${d.files.join(" ")} ${d.idea_ids.map(id => IDEAS[id]?.name).join(" ")} ${d.repo}`.toLowerCase();
+  const hits = pool.map(d => { const hay = `${d.title} ${d.summary || ""} ${d.risks.map(r => r.text).join(" ")} ${d.files.join(" ")} ${d.idea_ids.map(id => IDEAS[id]?.name).join(" ")} ${d.repo}`.toLowerCase();
     return [d, words.filter(w => hay.includes(w.slice(0, 5))).length + (named === d.owner ? 3 : 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
   if (!hits.length) return say(`<p>Nothing ${scope ? `in ${esc(firstName(scope))}'s factory ` : ""}matches that. Try a colleague's name, a feature, a file or a risk.</p>`);
-  const r = hits[0].risks[0];
-  say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary)}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
+  const r = hits[0].risks[0]?.text;
+  say(`<p>${hits.length > 1 ? `${hits.length} changes match` : "One change matches"}. ${esc(hits[0].summary || "")}${r ? ` Watch out: ${esc(r.charAt(0).toLowerCase() + r.slice(1))}` : ""}</p>${hits.map(changeRow).join("")}`);
+}
+
+/* ============ change maps: the picture of one PR, drawn by the map-change skill ============ */
+const LAYERS = ["interface", "logic", "data", "external"];
+let maps = [];
+function mapStyle() {
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  return [
+    { selector: "node", style: { shape: "round-rectangle", width: 150, height: 44, label: "data(label)", "text-wrap": "wrap", "text-max-width": 136,
+      "text-valign": "center", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 12, color: v("--ink"),
+      "background-color": v("--surface"), "border-width": 2, "border-color": v("--muted") } },
+    { selector: "node[state='new']", style: { "border-color": v("--belt-green") } },
+    { selector: "node[state='changed']", style: { "border-color": v("--gold") } },
+    { selector: "node[state='removed']", style: { "border-color": v("--hanko"), "border-style": "dashed" } },
+    { selector: "edge", style: { width: 1.6, "line-color": v("--muted"), "target-arrow-color": v("--muted"), "target-arrow-shape": "triangle",
+      "curve-style": "bezier", label: "data(label)", "font-size": 10.5, color: v("--muted"), "text-background-color": v("--paper"),
+      "text-background-opacity": 1, "text-background-padding": 2, "text-wrap": "wrap", "text-max-width": 120 } },
+    { selector: "edge[state='new'], edge[state='changed']", style: { "line-color": v("--ink"), "target-arrow-color": v("--ink"), width: 2.2 } },
+    { selector: ".dim", style: { opacity: 0.25 } },
+    { selector: "node.active", style: { "border-width": 5, "border-color": v("--ink") } },
+  ];
+}
+function mapCard(id) {
+  const d = S.deliverables.find(x => x.id === id), m = d?.map;
+  if (!m?.parts?.length) return say(`<p>Sensei has no picture of this change${m?.reason ? `: ${esc(m.reason)}` : "."}</p>`);
+  const both = m.kind === "before_after";
+  let view = "after", flowIx = 0, step = -1, timer = null;
+  const b = say(`<h3>What changed in #${d.number} ${esc(d.title)}</h3>
+    <p class="small muted">Parts by layer, left to right: interface, logic, data, outside. Green is new, amber changed, dashed red removed.</p>
+    ${both ? `<div class="seg small" role="group" aria-label="Before or after"><button data-v="before">Before</button><button data-v="after" aria-pressed="true">After</button></div>` : ""}
+    <div class="mapcard"></div>
+    ${m.flows.length ? `<div class="flowbar"><span class="small muted">Play a flow:</span>${m.flows.map((f, i) => `<button class="chip" data-f="${i}" aria-pressed="${i === 0}">${esc(f.title)}</button>`).join("")}
+      <button class="chip" data-step="-1" aria-label="Previous step">←</button><button class="chip" data-step="1" aria-label="Next step">→</button><button class="chip" data-play>Play</button></div>
+      <div class="stepnote" aria-live="polite"></div>` : ""}
+    ${(m.side_by_side.before.length || m.side_by_side.after.length) ? `<div class="sbs">${both ? `<div><h4>Before</h4>${m.side_by_side.before.map(l => `<p>${esc(l)}</p>`).join("")}</div>` : ""}<div><h4>${both ? "After" : "Now"}</h4>${m.side_by_side.after.map(l => `<p>${esc(l)}</p>`).join("")}</div></div>` : ""}`);
+  const rows = {}, els = [];
+  for (const p of m.parts) {
+    const col = Math.max(0, LAYERS.indexOf(p.layer)), row = rows[col] = (rows[col] ?? -1) + 1;
+    els.push({ group: "nodes", data: { id: p.id, label: p.label, state: p.state }, position: { x: 90 + col * 200, y: 50 + row * 90 } });
+  }
+  m.edges.forEach((e, i) => els.push({ group: "edges", data: { id: `e${i}`, source: e.from, target: e.to, label: e.label, state: e.state, when: e.when } }));
+  const cy = cytoscape({ container: b.querySelector(".mapcard"), elements: els, layout: { name: "preset", fit: true, padding: 24 }, style: mapStyle(), wheelSensitivity: 0.25, autoungrabify: true });
+  maps.push(cy);
+  const steps = () => (m.flows[flowIx] || { before: [], after: [] })[view];
+  function show() {
+    cy.nodes().forEach(n => { const st = n.data("state"); n.style("display", (view === "before" && st === "new") || (view === "after" && st === "removed") ? "none" : "element"); });
+    cy.edges().forEach(e => e.style("display", e.data("when") === "both" || e.data("when") === view ? "element" : "none"));
+    cy.elements().removeClass("dim active");
+    const note = b.querySelector(".stepnote");
+    if (!note) return;
+    const ss = steps();
+    if (step < 0 || !ss[step]) { note.innerHTML = ss.length ? `<b>${esc(m.flows[flowIx].title)}</b>${ss.length} steps. Press → or Play.` : "This flow has no steps on this side."; return; }
+    cy.nodes().addClass("dim"); cy.edges().addClass("dim");
+    cy.getElementById(ss[step].part).removeClass("dim").addClass("active");
+    note.innerHTML = `<b>Step ${step + 1} of ${ss.length}</b>${esc(ss[step].note)}`;
+  }
+  b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; step = -1; b.querySelectorAll("[data-v]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-f]").forEach(x => x.onclick = () => { flowIx = +x.dataset.f; step = -1; b.querySelectorAll("[data-f]").forEach(y => y.setAttribute("aria-pressed", y === x)); show(); });
+  b.querySelectorAll("[data-step]").forEach(x => x.onclick = () => { clearInterval(timer); step = Math.min(Math.max(step + +x.dataset.step, 0), steps().length - 1); show(); });
+  const play = b.querySelector("[data-play]");
+  if (play) play.onclick = () => { clearInterval(timer); step = 0; show();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    timer = setInterval(() => { if (step >= steps().length - 1) return clearInterval(timer); step++; show(); }, 1800); };
+  show();
 }
 
 /* ============ knowledge gap: ideas shipped vs ideas you understand, day by day ============ */
@@ -367,7 +446,7 @@ function gapSeries(o) {
   const end0 = new Date(); end0.setHours(23, 59, 59, 999);
   for (let i = days - 1; i >= 0; i--) {
     const t = Math.min(Date.now(), +end0 - i * D), dayStart = +end0 - (i + 1) * D;
-    const touching = id => S.deliverables.filter(d => d.idea_ids.includes(id) && +new Date(d.merged_at) <= t);
+    const touching = id => S.deliverables.filter(d => d.changed_idea_ids.includes(id) && +new Date(d.merged_at) <= t);
     const shippedIds = ideas.filter(id => touching(id).length);
     const known = shippedIds.filter(id => m[id] && m[id] <= t && m[id] >= Math.max(...touching(id).map(d => +new Date(d.merged_at)))).length;
     const changes = S.deliverables.filter(d => (!o || d.owner === o) && +new Date(d.merged_at) > dayStart && +new Date(d.merged_at) <= +end0 - i * D).length;
@@ -415,7 +494,7 @@ async function gapCard() {
   const s = gapSeries(scope), first = s[0], last = s[s.length - 1], week = s.reduce((a, p) => a + p.changes, 0);
   const speed = `<h3 style="font-size:14px;margin-top:14px">How fast changes land</h3>${speedChart(s)}`;
   if (!factoryIdeas(scope).length)
-    return say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3><div class="stat"><div><b>${week}</b><span>changes shipped this week</span></div></div><p class="small">${notRead} Until then, here's how fast changes are landing.</p>${speed}`);
+    return say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3><div class="stat"><div><b>${week}</b><span>changes shipped this week</span></div></div><p class="small">${notReadText()} Until then, here's how fast changes are landing.</p>${speed}`);
   const gap = last.shipped - last.known, grew = gap - (first.shipped - first.known), learned = Math.max(0, last.known - first.known), shippedWeek = last.shipped - first.shipped;
   const verdict = shippedWeek > learned ? `${scope ? esc(firstName(scope)) + "'s factory" : "Your team"} ships ideas faster than you learn them.` : "You're learning as fast as they ship.";
   const b = say(`<h3>${scope ? `Your gap on ${esc(firstName(scope))}'s factory` : "Your knowledge gap"}</h3>
@@ -432,24 +511,94 @@ async function gapCard() {
   });
   svg.addEventListener("mouseleave", () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); });
 }
+/* ============ quiz: questions from the server, answers graded on the server ============ */
+let quizRun = null;
+const KIND = { why: "Why", connection: "How it connects", risk: "What could go wrong", explain: "Explain it back" };
 async function startQuiz() {
+  if (quizRun) return;
   await think(250);
-  say(`<p>${S.ideas.length ? "Quizzes are on their way." : notRead} Sensei writes the questions from what each pull request decided and risked.</p>`);
+  const withIdeas = owners().filter(o => factoryIdeas(o).length);
+  if (!withIdeas.length) return say(`<p>${notReadText()} Sensei writes the questions from what each pull request decided and risked.</p>`);
+  const owner = scope && withIdeas.includes(scope) ? scope : withIdeas.sort((a, b) => factoryMastery(a).pct - factoryMastery(b).pct)[0];
+  const res = await fetch(`/api/quiz?learner=${me.id}&owner=${encodeURIComponent(owner)}`).catch(() => null), r = res && await res.json();
+  if (!res?.ok) return say(`<p>${esc(r?.error || "Sensei's server is unreachable. Try again in a moment.")}</p>`);
+  if (!r.questions.length) return say(`<p>No questions on ${esc(nameOf(owner))}'s factory right now. They appear as Sensei reads new changes.</p>`);
+  if (owner !== scope) { scope = owner; boardTab = "factory"; renderSides(); }
+  quizRun = { owner, qs: r.questions, i: 0, right: 0, points: 0, before: factoryMastery(owner).pct, rankBefore: yourRank() };
+  renderChips();
+  say(`<p>${r.questions.length} questions on <b>${esc(nameOf(owner))}'s factory</b>, starting with what you haven't learned yet. A right answer locks in that idea and earns points the first time.</p>`);
+  askNext();
+}
+async function sendAnswer(q, payload) {
+  const res = await fetch("/api/answers", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ learner_id: me.id, question_id: q.id, ...payload }) }).catch(() => null);
+  const r = res && await res.json();
+  if (!res?.ok) throw new Error(r?.error || "Sensei's server is unreachable. Try again in a moment.");
+  return r;
+}
+function verdict(r) {
+  if (r.correct) quizRun.right++;
+  quizRun.points += r.points;
+  const cite = r.cite ? ` From <a href="${esc(r.cite.url)}" target="_blank" rel="noopener">#${r.cite.number} ${esc(r.cite.title)}</a>.` : "";
+  const extra = r.feedback ? `<p>${esc(r.feedback)}</p>` : "";
+  say(`<p><b>${r.correct ? "Right." : "Not quite."}</b>${r.points ? ` +${r.points} points.` : ""}</p>${extra}<p class="small">${md(r.explanation)}${cite}</p>`);
+}
+async function askNext() {
+  const run = quizRun;
+  if (run.i >= run.qs.length) return finishQuiz();
+  await think(300);
+  const q = run.qs[run.i], n = `${run.i + 1} of ${run.qs.length}`;
+  const head = `<div class="qkind">${KIND[q.kind]}, question ${n}, about ${esc(q.idea)} in #${q.deliverable.number}</div><div class="qtext">${esc(q.question)}</div>`;
+  if (q.kind === "explain") {
+    const b = say(`${head}<form><textarea aria-label="Your explanation" placeholder="Write it as you would to a teammate" maxlength="2000"></textarea><button class="btn">Check my explanation</button><div class="err" role="alert"></div></form>`);
+    const form = b.querySelector("form");
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const text = form.querySelector("textarea").value.trim(); if (!text) return;
+      form.querySelector("button").disabled = true; form.querySelector(".err").textContent = "Sensei is reading your explanation…";
+      try { const r = await sendAnswer(q, { text }); form.innerHTML = `<p class="small muted">You wrote: ${esc(text)}</p>`; verdict(r); run.i++; await refresh(); askNext(); }
+      catch (err) { form.querySelector(".err").textContent = err.message; form.querySelector("button").disabled = false; }
+    };
+    return b.querySelector("textarea").focus({ preventScroll: true });
+  }
+  const b = say(`${head}<div class="options">${q.options.map((o, k) => `<button class="option" data-k="${k}">${esc(o)}</button>`).join("")}</div><div class="err" role="alert"></div>`);
+  b.querySelectorAll(".option").forEach(btn => btn.onclick = async () => {
+    b.querySelectorAll(".option").forEach(x => x.disabled = true);
+    try {
+      const r = await sendAnswer(q, { choice: +btn.dataset.k });
+      b.querySelectorAll(".option").forEach(x => { if (+x.dataset.k === r.answer) x.classList.add("right"); else if (x === btn) x.classList.add("wrong"); });
+      verdict(r); run.i++; await refresh(); askNext();
+    } catch (err) { b.querySelector(".err").textContent = err.message; b.querySelectorAll(".option").forEach(x => x.disabled = false); }
+  });
+  b.querySelector(".option").focus({ preventScroll: true });
+}
+async function finishQuiz() {
+  const run = quizRun; quizRun = null;
+  await think(400);
+  const after = factoryMastery(run.owner).pct, b0 = beltFor(run.before ?? 0), b1 = beltFor(after ?? 0), rank = yourRank(), promoted = b1.name !== b0.name;
+  say(`<h3>${promoted ? `${cap(b1.name)} belt earned` : `${run.right} of ${run.qs.length} right`}</h3><div class="${promoted ? "promo" : ""}">${beltSVG(after ?? 0)}</div>
+    <p style="margin-top:8px">You understand ${after ?? 0}% of ${esc(nameOf(run.owner))}'s factory, up from ${run.before ?? 0}%, and earned ${run.points} points.${rank && run.rankBefore && rank < run.rankBefore ? ` You moved up to <b>${ordinal(rank)}</b> on the team leaderboard.` : ""}</p>`);
+  renderSides(); renderChips();
 }
 
 /* ============ joining: the learner is a row in Supabase ============ */
 function askName() {
   const b = say(`<h3>Hi, I'm Sensei.</h3><p>I read what your colleagues' agents ship and help you keep up with it. What should I call you? Your name shows on the team leaderboard.</p>
     <form class="field" style="margin-top:8px"><input name="n" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name" required><button class="btn">Join</button></form><div class="err" role="alert"></div>`);
+  joinCard = b;
   b.querySelector("input").focus();
-  b.querySelector("form").onsubmit = async e => {
-    e.preventDefault();
-    const res = await fetch("/api/learners", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: e.target.n.value }) }).catch(() => null);
-    const r = res && await res.json();
-    if (!res?.ok) { b.querySelector(".err").textContent = r?.error || "Sensei's server is unreachable. Try again in a moment."; return; }
-    me = r; store("sensei.learner", me); b.querySelector("form").remove();
-    await refresh(); say(`<p>Welcome, ${esc(me.name)}. Here's what's been happening.</p>`); briefing();
-  };
+  b.querySelector("form").onsubmit = e => { e.preventDefault(); join(e.target.n.value); };
+}
+let joinCard = null;
+async function join(name) {
+  const err = joinCard?.querySelector(".err");
+  if (!name.trim()) { if (err) err.textContent = "Type your name to join."; return false; }
+  const res = await fetch("/api/learners", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+  const r = res && await res.json();
+  if (!res?.ok) { if (err) err.textContent = r?.error || "Sensei's server is unreachable. Try again in a moment."; return false; }
+  me = r; store("sensei.learner", me); joinCard?.querySelector("form")?.remove();
+  await refresh(); say(`<p>Welcome, ${esc(me.name)}. Here's what's been happening.</p>`); briefing();
+  return true;
 }
 
 /* ============ input ============ */
@@ -461,16 +610,23 @@ async function send(text) {
   if (/gap|behind|speed|pace|keep up|falling/.test(t)) return gapCard();
   if (/leader|rank|board|score/.test(t)) return leaderboardCard();
   if (/graph|map|connect/.test(t) && !/tell me about/.test(t)) return graphCard();
+  const asked = t.match(/(?:what changed|show|map|draw).*#(\d+)/);
+  if (asked) { const d = S.deliverables.filter(x => !scope || x.owner === scope).find(x => x.number === +asked[1]); if (d) return mapCard(d.id); }
   if (/risk|worry|danger/.test(t)) return risks();
   if (/new|brief|catch me up|what.*(ship|land|changed)/.test(t) && !owners().some(o => t.includes(firstName(o).toLowerCase()))) return briefing();
   return answer(text);
 }
 function renderChips() {
   const chips = [["Catch me up", "Catch me up"], [`Quiz me${scope ? ` on ${firstName(scope)}'s factory` : ""}`, "Quiz me"], ["My knowledge gap", "Show my knowledge gap"], ["Show the graph", "Show the graph"], ["What's risky?", "What's risky?"], ["Leaderboard", "Show the leaderboard"]];
-  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me ? "" : "disabled"}>${esc(label)}</button>`).join("");
+  document.getElementById("input").placeholder = me ? "Ask Sensei about what your colleagues shipped" : "Your name, to join Sensei";
+  document.getElementById("chips").innerHTML = chips.map(([label, msg]) => `<button class="chip" data-msg="${esc(msg)}" ${me && !quizRun ? "" : "disabled"}>${esc(label)}</button>`).join("");
   document.querySelectorAll(".chip").forEach(c => c.onclick = () => send(c.dataset.msg));
 }
-document.getElementById("form").onsubmit = e => { e.preventDefault(); const i = document.getElementById("input"); if (!me) return; send(i.value); i.value = ""; };
+document.getElementById("form").onsubmit = async e => {  // before joining, the composer takes your name
+  e.preventDefault(); const i = document.getElementById("input");
+  if (!me) { if (await join(i.value)) i.value = ""; return; }
+  send(i.value); i.value = "";
+};
 
 /* ============ side panes ============ */
 function renderSides() {
@@ -478,7 +634,7 @@ function renderSides() {
   document.getElementById("plist").innerHTML = [null, ...owners()].map(o => {
     const m = factoryMastery(o), n = newCount(o);
     return `<li><button class="person" data-o="${esc(o ?? "")}" aria-current="${scope === o}">${o ? face(o) : `<span class="face" style="background:var(--ink);color:var(--surface)" aria-hidden="true">✦</span>`}
-      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? `${S.deliverables.filter(d => d.owner === o).length} changes` : `${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`}</span>${m.pct === null ? "" : `<span class="minibelt" style="background:var(--belt-${beltFor(m.pct).name})" title="${beltFor(m.pct).name} belt"></span>`}</span>
+      <span><b>${esc(o ? nameOf(o) : "Everyone")}</b><span class="sub">${o ? (n => `${n} change${n === 1 ? "" : "s"}`)(S.deliverables.filter(d => d.owner === o).length) : `${S.repos.length} repo${S.repos.length === 1 ? "" : "s"}`}</span>${m.pct === null ? "" : `<span class="minibelt" style="background:var(--belt-${beltFor(m.pct).name})" title="${beltFor(m.pct).name} belt"></span>`}</span>
       ${n ? `<span class="count" aria-label="${n} new">${n}</span>` : ""}</button></li>`;
   }).join("");
   document.querySelectorAll(".person").forEach(p => p.onclick = () => { choose(p.dataset.o || null); document.body.classList.remove("show-people"); });
@@ -486,8 +642,8 @@ function renderSides() {
   const g = gapSeries(scope), z = g[g.length - 1], a = g[0], gap = z.shipped - z.known, d = gap - (a.shipped - a.known);
   document.getElementById("context").innerHTML = `
     <section><h2>${me ? esc(me.name) : "You"}${scope ? ` on ${esc(firstName(scope))}'s factory` : ""}</h2>
-      ${m.pct === null ? `<p class="small muted">${notRead}</p>` : `${beltSVG(m.pct)}<p class="small" style="margin-top:10px"><b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a></p><p class="small muted">${cap(beltFor(m.pct).name)} belt, ${m.pct}% understood${beltFor(m.pct).next ? `. ${cap(beltFor(m.pct).next)} at ${BELTS.find(b => b[0] === beltFor(m.pct).next)[1]}%.` : "."}</p>`}</section>
-    ${scope && m.total ? `<section><h2>Ideas to know</h2><ul class="ideas">${factoryIdeas(scope).map(i => { const s = nodeState(i.id); return `<li class="${s}">${esc(i.name)}<div class="small muted">${s === "known" ? "You know this" : s === "rusty" ? "Changed since you learned it" : "Not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
+      ${m.pct === null ? `<p class="small muted">${notReadText()}</p>` : `${beltSVG(m.pct)}<p class="small" style="margin-top:10px"><b>${gap} ideas behind</b>, ${d > 0 ? `up ${d}` : d < 0 ? `down ${-d}` : "unchanged"} this week. <a href="#" onclick="event.preventDefault(); send('Show my knowledge gap')">See the chart</a></p><p class="small muted">${cap(beltFor(m.pct).name)} belt, ${m.pct}% understood${beltFor(m.pct).next ? `. ${cap(beltFor(m.pct).next)} at ${BELTS.find(b => b[0] === beltFor(m.pct).next)[1]}%.` : "."}</p>`}</section>
+    ${scope && m.total ? `<section><h2>Ideas to know</h2><ul class="ideas">${factoryIdeas(scope).map(i => { const s = nodeState(i.id); return `<li class="${s}"><b>${esc(i.name)}</b><div class="small">${esc(i.explanation)}${i.why ? ` <span class="muted">Why: ${esc(i.why)}</span>` : ""}</div><div class="small muted">${i.kind === "decision" ? "Decision" : "Concept"}, ${s === "known" ? "you know this" : s === "rusty" ? "changed since you learned it" : "not learned yet"}</div></li>`; }).join("")}</ul></section>` : ""}
     <section><h2>Leaderboard</h2>${scope && factoryIdeas(scope).length ? `<div class="tabs" role="group" aria-label="Leaderboard"><button aria-pressed="${boardTab === "week"}" data-tab="week">This week</button><button aria-pressed="${boardTab === "factory"}" data-tab="factory">This factory</button></div>` : ""}
       ${empty ? `<p class="small muted">${empty}</p>` : `<ol class="board">${boardRows(ranking(f), f)}</ol>`}</section>`;
   document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { boardTab = b.dataset.tab; renderSides(); });
@@ -517,6 +673,7 @@ function applyTheme(t) {
   if (t) document.documentElement.dataset.theme = t;
   document.getElementById("theme").innerHTML = isDark() ? SUN : MOON;
   graphs.forEach(cy => cy.style(graphStyle()));
+  maps.forEach(cy => cy.style(mapStyle()));
 }
 const settings = document.getElementById("settings");
 let serverRepos = [], available = [], syncState = null, syncChoices = [15, 60, 360, 1440];

@@ -5,18 +5,6 @@ from fastapi.testclient import TestClient
 
 from sensei import app as app_module
 from sensei import watcher
-from sensei.app import bullets, section
-
-BODY = """## Summary
-Links can now expire.
-
-More detail here.
-
-## Risks
-- **Old links** crash the redirect
-- Expired links are never purged
-"""
-
 
 @pytest.fixture
 def client(db, github):
@@ -26,31 +14,28 @@ def client(db, github):
     return TestClient(app_module.app)
 
 
-# --- PR body parsing -----------------------------------------------------------
-
-def test_section_and_bullets():
-    assert section(BODY, "Summary").startswith("Links can now expire.")
-    assert bullets(section(BODY, "Risks")) == ["Old links crash the redirect", "Expired links are never purged"]
-    assert section("no headings", "Risks") == "" and section(None, "Risks") == ""
-
-
 # --- /api/state -------------------------------------------------------------------
 
-def test_state_returns_digest_fields_and_reads_only(db, client, monkeypatch):
+def test_state_returns_digests_and_reads_only(db, client, monkeypatch):
     monkeypatch.setattr(watcher, "fetch_new", lambda: pytest.fail("the page must not fetch from GitHub"))
+    base = {"repo": "ecsquare/demo", "owner": "ana", "digest_attempts": 0, "digested_at": None, "summary": None, "risks": []}
     db.tables["deliverables"] = [
-        {"id": 1, "repo": "ecsquare/demo", "number": 2, "title": "Expiry", "body": BODY, "owner": "ana", "merged_at": "2026-11-28"},
-        {"id": 2, "repo": "ecsquare/demo", "number": 1, "title": "Persist", "body": "Plain first paragraph.\n\nRest.", "owner": "ana", "merged_at": "2026-11-27"},
-        {"id": 3, "repo": "other/unwatched", "number": 9, "title": "Hidden", "body": "", "owner": "zed", "merged_at": "2026-11-29"},
+        {**base, "id": 1, "number": 2, "title": "Expiry", "merged_at": "2026-11-28", "digested_at": "2026-11-29",
+         "summary": "Links can now expire.", "risks": [{"text": "Old links crash", "severity": "high"}]},
+        {**base, "id": 2, "number": 1, "title": "Persist", "merged_at": "2026-11-27", "digest_attempts": 3},
+        {**base, "id": 4, "number": 3, "title": "Validate", "merged_at": "2026-11-26"},
+        {**base, "id": 3, "repo": "other/unwatched", "number": 9, "title": "Hidden", "owner": "zed", "merged_at": "2026-11-29"},
     ]
-    db.tables["deliverable_ideas"] = [{"deliverable_id": 1, "idea_id": 42}]
+    db.tables["deliverable_ideas"] = [{"deliverable_id": 1, "idea_id": 42, "role": "introduced"},
+                                      {"deliverable_id": 1, "idea_id": 43, "role": "used"}]
     db.tables["colleagues"] = [{"login": "ana", "name": "Ana", "avatar_url": None}, {"login": "zed", "name": "Zed", "avatar_url": None}]
     r = client.get("/api/state").json()
-    assert [d["number"] for d in r["deliverables"]] == [2, 1]  # newest first, unwatched repo excluded
-    first, second = r["deliverables"]
-    assert first["summary"] == "Links can now expire." and first["idea_ids"] == [42]
-    assert first["risks"] == ["Old links crash the redirect", "Expired links are never purged"]
-    assert second["summary"] == "Plain first paragraph." and second["risks"] == []
+    assert [d["number"] for d in r["deliverables"]] == [2, 1, 3]  # newest first, unwatched repo excluded
+    done, failed, pending = r["deliverables"]
+    assert done["summary"] == "Links can now expire." and done["risks"][0]["severity"] == "high"
+    assert done["idea_ids"] == [42, 43] and done["changed_idea_ids"] == [42]  # "used" doesn't make mastery stale
+    assert (done["digest"], failed["digest"], pending["digest"]) == ("done", "failed", "pending")
+    assert "body" not in done
     assert [c["login"] for c in r["colleagues"]] == ["ana"]
     assert r["sync"] == {"every_minutes": 60, "last_at": None, "error": None}
 
@@ -91,14 +76,14 @@ def test_adding_a_repo_outside_the_connector_list_is_refused(db, client):
 
 def test_adding_a_repo_saves_it_and_fetches_right_away(db, client, monkeypatch):
     forced = []
-    monkeypatch.setattr(watcher, "sync", lambda force=False: forced.append(force))
+    monkeypatch.setattr(watcher, "sync_in_background", lambda force=False: forced.append(force))
     r = client.post("/api/settings", json={"repos": ["ecsquare/demo", "ecsquare/notes"]})
     assert r.status_code == 200 and r.json()["repos"] == ["ecsquare/demo", "ecsquare/notes"]
     assert forced == [True]
 
 
 def test_removing_a_repo_deletes_its_deliverables(db, client, monkeypatch):
-    monkeypatch.setattr(watcher, "sync", lambda force=False: pytest.fail("removing must not fetch"))
+    monkeypatch.setattr(watcher, "sync_in_background", lambda force=False: pytest.fail("removing must not fetch"))
     db.tables["deliverables"] = [{"id": 1, "repo": "ecsquare/demo", "number": 1}]
     assert client.post("/api/settings", json={"repos": []}).json()["repos"] == []
     assert db.tables["deliverables"] == []
@@ -127,9 +112,11 @@ def test_scheduled_tick_fetches_only_when_due(db, client, monkeypatch):
     assert runs == [1]
 
 
-def test_fetch_now_is_limited_to_once_a_minute(db, client, monkeypatch):
-    monkeypatch.setattr(watcher, "fetch_new", lambda: None)
+def test_fetch_now_runs_in_background_at_most_once_a_minute(db, client, monkeypatch):
+    started = []
+    monkeypatch.setattr(watcher, "sync_in_background", lambda force=False: started.append(force))
     db.tables["settings"].append({"key": "last_sync_at", "value": time.time() - 10})
     assert client.post("/api/sync?force=true").status_code == 429
     db.tables["settings"][-1]["value"] = time.time() - 120
-    assert client.post("/api/sync?force=true").json()["ran"] is True
+    assert client.post("/api/sync?force=true").json()["started"] is True
+    assert started == [True]

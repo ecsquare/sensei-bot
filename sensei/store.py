@@ -53,3 +53,12 @@ def upsert(table, rows, on_conflict):
 
 def delete(table, **filters):
     request("DELETE", table, filters, prefer="return=minimal")
+
+
+def update(table, values, **filters):
+    request("PATCH", table, filters, values, "return=minimal")
+
+
+def insert(table, rows):
+    if rows:
+        request("POST", table, None, rows, "return=minimal")

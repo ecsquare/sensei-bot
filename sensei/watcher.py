@@ -83,19 +83,29 @@ def is_due(last_at, every_minutes, now):
 
 
 def sync(force=False):
-    """Fetch new merges if the configured interval has passed (or when forced). Returns True if it ran."""
+    """Fetch new merges if the configured interval has passed (or when forced), then digest what's pending.
+
+    Digests run on every call, not only when a fetch is due, so retries and a backlog don't wait for the
+    next fetch. Returns True if a fetch ran."""
+    from . import digest  # digest imports watcher
     with lock:
         s = get_settings()
         now = time.time()
-        if not force and not is_due(s.get("last_sync_at"), s.get("sync_every_minutes", 60), now):
-            return False
-        try:
-            fetch_new()
-            err = ""
-        except Exception as e:  # recorded and shown in the page; the next run retries
-            err = str(e)[:500]
-        store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
-        return True
+        ran = force or is_due(s.get("last_sync_at"), s.get("sync_every_minutes", 60), now)
+        if ran:
+            try:
+                fetch_new()
+                err = ""
+            except Exception as e:  # recorded and shown in the page; the next run retries
+                err = str(e)[:500]
+            store.upsert("settings", [{"key": "last_sync_at", "value": now}, {"key": "last_sync_error", "value": err}], "key")
+        digest.digest_pending()  # per-PR failures are recorded on the PR itself
+        return ran
+
+
+def sync_in_background(force=False):
+    """For requests: adding a repo or "Fetch now" shouldn't wait for digests."""
+    threading.Thread(target=sync, kwargs={"force": force}, daemon=True, name="sensei-sync").start()
 
 
 _available = {"at": 0.0, "repos": []}
@@ -136,7 +146,7 @@ def fetch_new():
             )
             store.upsert("colleagues", [{"login": owner, "name": owner, "avatar_url": f"https://github.com/{owner}.png"}], "login")
             store.upsert("deliverables", [{
-                "repo": repo, "number": n, "title": pr["title"], "body": pr["body"] or "",
+                "repo": repo, "number": n, "title": pr["title"],  # the description is read only when digesting
                 "url": pr["html_url"], "author": pr["user"]["login"], "owner": owner, "agent": agent,
                 "merged_at": pr["merged_at"], "additions": full["additions"], "deletions": full["deletions"],
                 "files": [f["filename"] for f in files],

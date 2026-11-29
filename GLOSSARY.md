@@ -46,8 +46,16 @@ _Avoid_: rationale
 Something a Deliverable left unverified or fragile.
 
 **Digest**:
-A summary of what the Factories shipped over a time window.
-_Avoid_: report, newsletter
+The knowledge Sensei distills from one Deliverable: its summary, intent, Ideas, Risks, links to earlier Deliverables and Quiz questions. Only the Digest is kept, never the raw pull request text.
+_Avoid_: distillation, analysis, extraction
+
+**Briefing**:
+What Sensei tells a Learner about the Deliverables that landed over a time window.
+_Avoid_: digest, report, newsletter
+
+**Idea**:
+A Concept or a Decision. Ideas are what a Learner masters, and a later Deliverable can change an existing Idea.
+_Avoid_: node, knowledge item
 
 ## Learning
 
