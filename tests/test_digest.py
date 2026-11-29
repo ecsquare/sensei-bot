@@ -130,6 +130,12 @@ def test_prompt_has_text_only_and_known_ideas():
     assert "link-persistence" in text and "#1: Persist links" in text
 
 
+def test_system_prompt_is_the_explain_change_skill():
+    assert not digest.SYSTEM.startswith("---") and "name: explain-change" not in digest.SYSTEM
+    assert "## Chain lines" in digest.SYSTEM and "You never see the code" in digest.SYSTEM
+    assert digest.skill("map-change").startswith("A map earns its place")
+
+
 def test_schema_requires_every_field():
     def check(node):
         if node.get("type") == "object":

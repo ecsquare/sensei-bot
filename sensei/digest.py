@@ -5,6 +5,7 @@ It also sees the repo's known ideas, so a later PR changes an existing idea inst
 """
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import claude, store, watcher
 
@@ -12,28 +13,16 @@ MAX_ATTEMPTS = 3
 PER_RUN = 10
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
-SYSTEM = """You digest one merged pull request for Sensei, a tool that helps developers keep up with
-what their teammates' coding agents ship. You see the PR's title, description, commit messages and the
-names of the files it changed. You do not see the code. Work only from what is written; never invent
-details the text doesn't support.
+SKILLS = Path(__file__).parent / "skills"
 
-Write:
-- summary: one or two plain sentences on what changed and why.
-- intent: the PR's main purpose.
-- ideas: the 1 to 4 concepts and decisions a teammate should understand. A concept is a domain idea
-  (e.g. "Link expiry"); a decision is a choice the PR made, with its reason in `why`. Give each a short
-  lowercase-hyphenated key. If an idea is in the list of known ideas, reuse its exact key and set role to
-  "changed" (this PR changes it) or "used" (it relies on it unchanged); otherwise role is "introduced".
-  `note` says what this PR did to the idea, in a few words. `why` is "" for concepts.
-- risks: what this PR leaves fragile or unverified, as stated or clearly implied by the text.
-- links: earlier PRs in the list of recent PRs that this one builds on, fixes, reverts or relates to.
-  Leave empty when nothing in the text connects them.
-- quiz: 2 or 3 questions that test understanding, not recall. Each tests one of your ideas (idea_key).
-  Use kinds "why" (the reason for a decision), "connection" (how it relates to another PR or idea) or
-  "risk" (what can go wrong) with exactly 4 options and the right one's index in `answer`; make the wrong
-  options plausible. Add at most one "explain" question asking the reader to explain something in their
-  own words: no options (empty list), answer -1, and 2 to 4 key_points a good answer mentions.
-  For non-explain questions, key_points is an empty list. `explanation` is shown after answering."""
+
+def skill(name):
+    """A skill's instructions (its SKILL.md without the frontmatter), used as Claude's system prompt."""
+    text = (SKILLS / name / "SKILL.md").read_text()
+    return text.split("---", 2)[2].strip() if text.startswith("---") else text
+
+
+SYSTEM = skill("explain-change")
 
 _s = {"type": "string"}
 _list = lambda items: {"type": "array", "items": items}  # noqa: E731
