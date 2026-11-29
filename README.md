@@ -35,6 +35,8 @@ Developers now drive **agent factories**: Claude, Codex, Cursor and Copilot writ
 | **Uses at least one Sprites connector** | **Two.** The **GitHub connector** (OAuth) lists your repos and reads merged pull requests. The **Supabase connector** (secret key) stores everything in Postgres. Neither credential ever touches the code or the Sprite's disk: the gateway injects them. |
 | **Built during Hacksgiving week** | The repo was created on Nov 26 with an empty README; all of Sensei was built on Nov 28–29, as the commit history shows. |
 
+<p align="center"><img src="docs/sensei-change-map.gif" alt="A change map in Sensei: the Before and After of a pull request, with a flow played step by step" width="640"></p>
+
 ## ✨ What you can do
 
 | | |
