@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensei</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<style>
+:root {
+  --indigo: #1e2f5c; --indigo-2: #2a3f75; --indigo-ink: #c9d3ec;
+  --paper: #f4f6f9; --surface: #ffffff; --ink: #191c24; --muted: #5d6475; --line: #dde2ea;
+  --hanko: #d2381e; --hanko-soft: #fbe6e1; --focus: #2f6fd6;
+  --belt-white: #f3f3ef; --belt-yellow: #f2c230; --belt-green: #3e9b57; --belt-blue: #2f6fd6; --belt-brown: #7a4e2d; --belt-black: #15161a;
+  --claude: #c46a4a; --codex: #128a6c; --copilot: #6e40c9; --cursor: #3b4252; --human: #8a90a0;
+  --r-lg: 14px; --r-sm: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #12151c; --surface: #1a1e28; --ink: #e9ecf3; --muted: #9aa3b5; --line: #2a3040;
+    --hanko-soft: #3a1a14; --indigo: #16213f; --indigo-2: #1f2c52; --belt-black: #000;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #12151c; --surface: #1a1e28; --ink: #e9ecf3; --muted: #9aa3b5; --line: #2a3040;
+  --hanko-soft: #3a1a14; --indigo: #16213f; --indigo-2: #1f2c52; --belt-black: #000;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 16px/1.55 "IBM Plex Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, h3 { font-family: "Zen Kaku Gothic New", "IBM Plex Sans", sans-serif; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(30px, 4vw, 44px); font-weight: 900; letter-spacing: -0.02em; }
+h2 { font-size: 24px; font-weight: 700; }
+h3 { font-size: 18px; font-weight: 700; }
+p { margin: 0 0 12px; }
+a { color: inherit; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* shell */
+.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.rail { background: var(--indigo); color: #fff; padding: 22px 14px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px; }
+.logo { display: flex; align-items: center; gap: 10px; padding: 0 10px 22px; font-family: "Zen Kaku Gothic New"; font-weight: 900; font-size: 22px; }
+.seal { width: 30px; height: 30px; background: var(--hanko); border-radius: 6px; display: grid; place-items: center; font-size: 17px; color: #fff; transform: rotate(-4deg); }
+.rail a { color: var(--indigo-ink); text-decoration: none; padding: 9px 12px; border-radius: 8px; font-weight: 500; display: flex; gap: 10px; align-items: center; }
+.rail a:hover { background: var(--indigo-2); color: #fff; }
+.rail a[aria-current="page"] { background: #fff; color: var(--indigo); }
+.rail svg { width: 18px; height: 18px; flex: none; }
+.watch { margin-top: auto; font-size: 13px; color: var(--indigo-ink); padding: 12px; border-top: 1px solid var(--indigo-2); }
+.watch b { color: #fff; font-weight: 600; }
+.pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #5ad17a; margin-right: 6px; animation: pulse 2.4s infinite; }
+.pulse.off { background: #9aa3b5; animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 #5ad17a80; } 70% { box-shadow: 0 0 0 8px #5ad17a00; } 100% { box-shadow: 0 0 0 0 #5ad17a00; } }
+main { padding: 36px clamp(16px, 4vw, 48px) 80px; max-width: 1180px; width: 100%; }
+.pagehead { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 28px; flex-wrap: wrap; }
+.demo-pill { font-size: 13px; color: var(--muted); border: 1px dashed var(--line); padding: 4px 10px; border-radius: 999px; }
+@media (max-width: 820px) {
+  .shell { grid-template-columns: 1fr; }
+  .rail { position: fixed; bottom: 0; top: auto; height: auto; width: 100%; flex-direction: row; justify-content: space-around; padding: 6px; z-index: 30; }
+  .logo, .watch, .rail a span { display: none; }
+  .rail a { padding: 12px; }
+  main { padding-bottom: 110px; }
+}
+
+/* belts: the signature element */
+.belt { display: block; width: 100%; max-width: 200px; height: auto; filter: drop-shadow(0 2px 0 #0000001f); }
+.dojo-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 26px 0 40px; }
+.rank { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 16px 14px; text-decoration: none; display: flex; flex-direction: column; gap: 10px; transition: border-color .15s; }
+.rank:hover { border-color: var(--indigo-2); }
+.who { display: flex; align-items: center; gap: 10px; }
+.face { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #fff; flex: none; background-size: cover; }
+.rank .pct { font-size: 14px; color: var(--muted); }
+.rank .rusty { font-size: 13px; color: var(--hanko); }
+
+/* lists */
+.cols { display: grid; grid-template-columns: 1.5fr 1fr; gap: 32px; }
+@media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
+.section-title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+.feed { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+.feed li { border-bottom: 1px solid var(--line); padding: 16px 2px; display: grid; grid-template-columns: 34px 1fr auto; gap: 14px; align-items: start; }
+.feed li.fresh { background: linear-gradient(90deg, #2f6fd614, transparent 60%); }
+.feed .title { font-weight: 600; text-decoration: none; }
+.feed .title:hover { text-decoration: underline; }
+.when { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.agent { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500; }
+.agent i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag { font-size: 13px; padding: 2px 9px; border-radius: var(--r-sm); background: var(--paper); border: 1px solid var(--line); }
+.tag.risk { background: var(--hanko-soft); border-color: transparent; color: var(--hanko); }
+.tag.mastered { border-color: var(--belt-green); }
+.attention { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--hanko); border-radius: var(--r-sm); padding: 14px 16px; margin-bottom: 10px; }
+.attention p { margin: 4px 0 0; }
+
+/* buttons */
+.btn { border: 0; border-radius: 10px; padding: 11px 18px; font-weight: 600; background: var(--indigo); color: #fff; }
+.btn:hover { background: var(--indigo-2); }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.btn.ghost:hover { border-color: var(--muted); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* factory page */
+.fhero { display: grid; grid-template-columns: 1fr 220px; gap: 24px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 24px; margin-bottom: 28px; }
+@media (max-width: 700px) { .fhero { grid-template-columns: 1fr; } }
+.mix { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 12px 0 6px; max-width: 360px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
+.concepts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.concept { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px 14px; }
+.concept.known { border-color: var(--belt-green); box-shadow: inset 3px 0 0 var(--belt-green); }
+.concept.rusty { box-shadow: inset 3px 0 0 var(--hanko); }
+.concept .state { font-size: 13px; color: var(--muted); }
+
+/* graph */
+.graphwrap { display: grid; grid-template-columns: 1fr 320px; gap: 0; height: 72vh; min-height: 460px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+#cy { height: 100%; min-height: 0; }
+.gside { border-left: 1px solid var(--line); padding: 18px; overflow: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.filter { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 14px; color: var(--ink); }
+.filter[aria-pressed="true"] { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+@media (max-width: 820px) { .graphwrap { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; } .gside { border-left: 0; border-top: 1px solid var(--line); } }
+
+/* ask */
+.ask { max-width: 760px; }
+.thread { display: flex; flex-direction: column; gap: 18px; margin: 24px 0; }
+.q { align-self: flex-end; background: var(--indigo); color: #fff; padding: 10px 16px; border-radius: 16px 16px 4px 16px; max-width: 80%; }
+.a { background: var(--surface); border: 1px solid var(--line); padding: 16px 18px; border-radius: 4px 16px 16px 16px; }
+.cite { display: block; text-decoration: none; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px; margin-top: 10px; }
+.cite:hover { border-color: var(--indigo-2); }
+.composer { display: flex; gap: 10px; position: sticky; bottom: 16px; }
+.composer input { flex: 1; font: inherit; padding: 13px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.suggest { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* dojo / quiz */
+.quiz { max-width: 720px; }
+.progress { display: flex; gap: 6px; margin: 18px 0 26px; }
+.progress span { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+.progress span.done { background: var(--belt-blue); }
+.progress span.ok { background: var(--belt-green); }
+.progress span.bad { background: var(--hanko); }
+.kind { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.question { font-family: "Zen Kaku Gothic New"; font-weight: 700; font-size: 24px; line-height: 1.3; margin-bottom: 20px; }
+.options { display: grid; gap: 10px; }
+.option { text-align: left; background: var(--surface); color: var(--ink); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 16px; }
+.option:hover:not(:disabled) { border-color: var(--indigo-2); }
+.option.right { border-color: var(--belt-green); background: #3e9b5714; }
+.option.wrong { border-color: var(--hanko); background: var(--hanko-soft); }
+.option:disabled { cursor: default; }
+.feedback { margin-top: 18px; padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+textarea { width: 100%; min-height: 130px; font: inherit; padding: 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); resize: vertical; }
+.result { text-align: center; padding: 20px 0; }
+.result .belt { margin: 24px auto; max-width: 280px; }
+.promo { animation: promo .9s cubic-bezier(.2,.9,.3,1.3); }
+@keyframes promo { from { transform: scale(.6) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.toast { position: fixed; right: 20px; bottom: 20px; background: var(--indigo); color: #fff; padding: 12px 16px; border-radius: 12px; max-width: min(380px, calc(100% - 40px)); transform: translateY(20px); opacity: 0; transition: .25s; z-index: 40; pointer-events: none; }
+.toast.show { transform: none; opacity: 1; }
+@media (max-width: 820px) { .toast { bottom: 80px; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="Main">
+    <div class="logo"><span class="seal" aria-hidden="true">師</span>Sensei</div>
+    <a href="#/" data-nav="briefing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>Briefing</span></a>
+    <a href="#/factories" data-nav="factories"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.7 2.6 3 5.2"/></svg><span>Factories</span></a>
+    <a href="#/graph" data-nav="graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7 7.5l3.8 8.3M17 7.5l-3.8 8.3M7.5 6h9"/></svg><span>Change graph</span></a>
+    <a href="#/ask" data-nav="ask"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Ask</span></a>
+    <a href="#/dojo" data-nav="dojo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 10h20M5 10l2 9M19 10l-2 9M9 10V7h6v3"/></svg><span>Dojo</span></a>
+    <div class="watch" id="watch"><span class="pulse off"></span>Connecting to the watcher</div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ============ demo data (stands in until the distill step produces it) ============ */
+const H = 3600e3, D = 24 * H, now = Date.now();
+const COLLEAGUES = {
+  amira: { name: "Amira Haddad", focus: "Payments", color: "#2f6fd6" },
+  jonas: { name: "Jonas Weber", focus: "Web app", color: "#128a6c" },
+  priya: { name: "Priya Nair", focus: "Infrastructure", color: "#6e40c9" },
+  tom: { name: "Tom Okafor", focus: "Notifications", color: "#b8641e" },
+  ecsquare: { name: "ecsquare", focus: "Link shortener", color: "#1e2f5c", avatar: "https://github.com/ecsquare.png?size=80", live: true },
+};
+const REPOS = ["acme/checkout-api", "acme/web-app", "acme/platform-infra", "ecsquare/sensei-demo-factory"];
+const AGENTS = { claude: "Claude", codex: "Codex", copilot: "Copilot", cursor: "Cursor", human: "Written by hand" };
+
+// concept/decision nodes: id -> {name, kind, owner}
+const NODES = {};
+const node = (id, name, kind, owner) => (name && (NODES[id] = { id, name, kind, owner }), id);
+
+const DELIVERABLES = [];
+function ship(o) { DELIVERABLES.push({ files: [], risks: [], nodes: [], ...o, merged_at: new Date(now - o.ago).toISOString() }); }
+
+ship({ repo: "acme/checkout-api", number: 412, owner: "amira", agent: "claude", ago: 3 * H, additions: 186, deletions: 40, title: "Make payment capture idempotent",
+  summary: "Retried capture calls could charge a customer twice. Captures now carry an idempotency key stored for 24 hours.",
+  nodes: [node("c:idem", "Idempotency keys", "concept", "amira"), node("d:idem24", "Keep idempotency keys for 24 hours", "decision", "amira")],
+  risks: ["Keys live in Redis only, so a Redis flush re-opens double charges"], files: ["payments/capture.py", "payments/keys.py"] });
+ship({ repo: "acme/checkout-api", number: 409, owner: "amira", agent: "codex", ago: 1.2 * D, additions: 92, deletions: 15, title: "Retry webhook deliveries with backoff",
+  summary: "Partner webhooks failed silently on timeouts. Deliveries now retry with exponential backoff, five attempts at most.",
+  nodes: [node("c:retry", "Retry policy", "concept", "amira"), node("d:retry5", "Cap webhook retries at five", "decision", "amira")],
+  risks: ["No dead-letter queue: the sixth failure is only logged"], files: ["webhooks/sender.py"] });
+ship({ repo: "acme/checkout-api", number: 401, owner: "amira", agent: "claude", ago: 4 * D, additions: 240, deletions: 120, title: "Split refunds out of the payments module",
+  summary: "Refund logic moved to its own module so partial refunds can reuse capture validation.",
+  nodes: [node("c:refunds", "Partial refunds", "concept", "amira"), node("c:idem")], files: ["refunds/service.py", "payments/capture.py"] });
+ship({ repo: "acme/web-app", number: 1288, owner: "jonas", agent: "cursor", ago: 6 * H, additions: 310, deletions: 210, title: "Move checkout form to server actions",
+  summary: "The checkout form posted to a bespoke API route. It now uses server actions, removing 200 lines of client fetch code.",
+  nodes: [node("c:actions", "Server actions", "concept", "jonas"), node("d:noroute", "Delete the /api/checkout route", "decision", "jonas")],
+  risks: ["Old mobile app versions still call /api/checkout"], files: ["app/checkout/form.tsx", "app/api/checkout/route.ts"] });
+ship({ repo: "acme/web-app", number: 1281, owner: "jonas", agent: "claude", ago: 2 * D, additions: 75, deletions: 8, title: "Show retry state on failed payments",
+  summary: "Customers now see when a payment is being retried instead of a generic error, using the webhook retry status.",
+  nodes: [node("c:retry"), node("d:retryui", "Surface retry state to customers", "decision", "jonas")], files: ["app/checkout/status.tsx"] });
+ship({ repo: "acme/web-app", number: 1270, owner: "jonas", agent: "human", ago: 5 * D, additions: 30, deletions: 30, title: "Rename cart events for analytics",
+  summary: "Cart events renamed to match the analytics naming guide.", nodes: [node("c:events", "Analytics event names", "concept", "jonas")], files: ["lib/analytics.ts"] });
+ship({ repo: "acme/platform-infra", number: 77, owner: "priya", agent: "copilot", ago: 9 * H, additions: 140, deletions: 22, title: "Add Redis persistence for the payments cluster",
+  summary: "The payments Redis had no persistence. AOF is now on with fsync every second.",
+  nodes: [node("c:redis", "Redis persistence", "concept", "priya"), node("d:aof", "Use AOF with fsync every second", "decision", "priya"), node("c:idem")],
+  risks: ["Up to one second of keys can still be lost on a crash"], files: ["redis/payments.tf"] });
+ship({ repo: "acme/platform-infra", number: 74, owner: "priya", agent: "claude", ago: 3 * D, additions: 60, deletions: 12, title: "Alert on webhook retry exhaustion",
+  summary: "A new alert fires when any webhook hits its last retry, covering the missing dead-letter queue.",
+  nodes: [node("c:retry"), node("d:alert", "Alert instead of building a dead-letter queue", "decision", "priya")], files: ["alerts/webhooks.yaml"] });
+ship({ repo: "acme/checkout-api", number: 398, owner: "tom", agent: "codex", ago: 1.5 * D, additions: 120, deletions: 5, title: "Send receipt emails after capture",
+  summary: "Receipts are now sent once a capture succeeds, reusing the idempotency key so retries never send two emails.",
+  nodes: [node("c:receipts", "Receipt emails", "concept", "tom"), node("c:idem"), node("d:afterCapture", "Send receipts only after capture", "decision", "tom")],
+  risks: ["Email provider outages are not retried"], files: ["notifications/receipts.py"] });
+// the live demo repo: real PRs, enriched as the distill step will
+const LIVE = "ecsquare/sensei-demo-factory";
+const liveNodes = {
+  1: [node("c:persist", "Link persistence", "concept", "ecsquare"), node("d:json", "Store links in a JSON file, not SQLite", "decision", "ecsquare"), node("d:atomic", "Write atomically with a temp file", "decision", "ecsquare")],
+  2: [node("c:expiry", "Link expiry", "concept", "ecsquare"), node("d:ttl30", "Cap link lifetime at 30 days", "decision", "ecsquare"), node("d:404", "Answer 404, not 410, for expired links", "decision", "ecsquare")],
+  3: [node("c:validation", "URL validation", "concept", "ecsquare"), node("d:schemes", "Only allow http and https links", "decision", "ecsquare"), node("c:expiry")],
+  4: [node("c:expiry"), node("d:purge", "Purge expired links at startup", "decision", "ecsquare")],
+};
+const liveSeed = [
+  [1, "Persist short links across restarts", 26 * H, 14, 1, "Links lived only in memory and vanished on restart. They are now saved to links.json.", ["Every new link rewrites the whole file"], ["shortener.py", ".gitignore"]],
+  [2, "Add optional link expiry", 25.5 * H, 9, 4, "Links can now expire after a chosen number of seconds.", ["Links saved before this change crash the redirect"], ["shortener.py"]],
+  [3, "Validate URLs and fix legacy entries crash", 25 * H, 11, 1, "Only http and https links are accepted, and old saved links no longer crash.", ["No rate limit on creating links"], ["shortener.py"]],
+  [4, "Purge expired links on startup", 24 * H, 11, 0, "Expired links are removed when the shortener starts, so the file stops growing.", ["A long-running process keeps expired links until restart"], ["shortener.py"]],
+];
+for (const [n, title, ago, add, del, summary, risks, files] of liveSeed)
+  ship({ repo: LIVE, number: n, owner: "ecsquare", agent: "claude", ago, additions: add, deletions: del, title, summary, risks, files, nodes: liveNodes[n], url: `https://github.com/${LIVE}/pull/${n}` });
+DELIVERABLES.forEach(d => d.url ??= `https://github.com/${d.repo}/pull/${d.number}`);
+
+const QUIZZES = {
+  ecsquare: [
+    { node: "d:json", kind: "Why", q: "Why did the agent store links in a JSON file instead of SQLite?", options: ["SQLite cannot run on a Sprite", "The dataset is tiny and a single file keeps the shortener free of dependencies and schemas", "JSON is faster than SQLite for lookups", "The reviewer asked for it"], answer: 1, cite: 1 },
+    { node: "d:atomic", kind: "Why", q: "What problem does writing to a temp file and swapping it in solve?", options: ["Two servers writing at once", "A crash halfway through a write leaving a corrupted file", "Slow writes on large files", "Links expiring too early"], answer: 1, cite: 1 },
+    { node: "c:expiry", kind: "How it connects", q: "Which later change fixed a crash introduced by link expiry?", options: ["Persist short links across restarts", "Validate URLs and fix legacy entries crash", "Purge expired links on startup", "None, it is still open"], answer: 1, cite: 3 },
+    { node: "d:schemes", kind: "Risk", q: "Why are javascript: links now rejected?", options: ["They are too long", "They break the JSON file", "A short link to javascript: would run code in the visitor's browser", "Browsers refuse to redirect to them anyway"], answer: 2, cite: 3 },
+    { node: "d:purge", kind: "Risk", q: "Expired links are purged at startup. What risk remains?", options: ["Purging deletes valid links", "A long-running process keeps expired links in memory until it restarts", "The purge runs on every request", "Nothing, the file can no longer grow"], answer: 1, cite: 4 },
+  ],
+  amira: [
+    { node: "d:idem24", kind: "Why", q: "Why do payment captures now carry an idempotency key?", options: ["To speed up captures", "So a retried capture cannot charge the customer twice", "To group captures by customer", "Because the card network requires it"], answer: 1, cite: 412 },
+    { node: "c:retry", kind: "How it connects", q: "Which colleague's change covers the missing dead-letter queue for webhooks?", options: ["Jonas: retry state in the checkout UI", "Priya: alert on webhook retry exhaustion", "Tom: receipt emails after capture", "Nobody's yet"], answer: 1, cite: 74 },
+    { node: "c:idem", kind: "Risk", q: "Idempotency keys live in Redis. What would bring double charges back?", options: ["A Redis flush or crash losing the keys", "A slow network", "Two refunds at once", "A schema migration"], answer: 0, cite: 412 },
+  ],
+  jonas: [
+    { node: "d:noroute", kind: "Risk", q: "Removing /api/checkout is risky for whom?", options: ["Server actions users", "Old mobile app versions that still call the route", "The analytics team", "Nobody, the route was unused"], answer: 1, cite: 1288 },
+    { node: "d:retryui", kind: "How it connects", q: "The retry state shown to customers comes from which other change?", options: ["Amira's webhook retries with backoff", "Priya's Redis persistence", "Tom's receipt emails", "It is computed in the browser"], answer: 0, cite: 409 },
+  ],
+  priya: [
+    { node: "d:aof", kind: "Why", q: "Why was Redis persistence added to the payments cluster?", options: ["To cut costs", "Idempotency keys must survive a restart or double charges return", "To speed up reads", "For compliance logs"], answer: 1, cite: 77 },
+    { node: "d:alert", kind: "Why", q: "Why an alert rather than a dead-letter queue?", options: ["Queues are not supported", "It covers the gap now, with far less to build and run", "Alerts are more reliable", "The queue already exists"], answer: 1, cite: 74 },
+  ],
+  tom: [
+    { node: "d:afterCapture", kind: "Why", q: "Why can a retried capture never send two receipts?", options: ["Emails are deduplicated by the provider", "Receipts reuse the capture's idempotency key", "Receipts are sent once a day", "Retries skip emails"], answer: 1, cite: 398 },
+  ],
+};
+const EXPLAIN = {
+  ecsquare: { prompt: "In your own words: what happens to a link saved before expiry existed, and why doesn't it crash anymore?", keywords: ["string", "legacy", "old", "never expire", "tolerant", "dict", "expires"], cite: 3 },
+  amira: { prompt: "Explain how a duplicate capture is stopped, from the retry to the response.", keywords: ["key", "idempot", "redis", "24", "same", "stored"], cite: 412 },
+  jonas: { prompt: "Explain what changed in how the checkout form submits.", keywords: ["server action", "route", "fetch", "api"], cite: 1288 },
+  priya: { prompt: "Explain what AOF with fsync every second protects, and what it doesn't.", keywords: ["second", "crash", "keys", "lose", "restart"], cite: 77 },
+  tom: { prompt: "Explain when a receipt email is sent.", keywords: ["capture", "after", "key", "once"], cite: 398 },
+};
+
+/* ============ mastery: per viewer, decays when a newer Deliverable changes a node ============ */
+// ponytail: mastery lives in this browser; moves server-side with the quiz backend
+let mastery = { "c:idem": now - 2 * D, "d:idem24": now - 2 * H, "d:retry5": now - 20 * H, "c:refunds": now - 3 * D, "c:retry": now - 2.5 * D, "c:actions": now - 4 * H, "c:events": now - 4 * D, "c:redis": now - 5 * H, "d:aof": now - 5 * H };
+try { mastery = JSON.parse(localStorage.getItem("sensei.mastery.v2")) || mastery; } catch {}
+const saveMastery = () => { try { localStorage.setItem("sensei.mastery.v2", JSON.stringify(mastery)); } catch {} };
+const lastChanged = id => Math.max(0, ...DELIVERABLES.filter(d => d.nodes.includes(id)).map(d => +new Date(d.merged_at)));
+const nodeState = id => !mastery[id] ? "new" : mastery[id] >= lastChanged(id) ? "known" : "rusty";
+const factoryNodes = owner => Object.values(NODES).filter(n => n.owner === owner);
+function factoryMastery(owner) {
+  const ns = factoryNodes(owner), known = ns.filter(n => nodeState(n.id) === "known").length;
+  return { pct: ns.length ? Math.round(known / ns.length * 100) : 0, known, total: ns.length, rusty: ns.filter(n => nodeState(n.id) === "rusty").length };
+}
+const BELTS = [["white", 0], ["yellow", 20], ["green", 40], ["blue", 60], ["brown", 80], ["black", 95]];
+function beltFor(pct) {
+  let i = BELTS.length - 1; while (BELTS[i][1] > pct) i--;
+  const next = BELTS[i + 1], stripes = next ? Math.min(4, Math.floor((pct - BELTS[i][1]) / ((next[1] - BELTS[i][1]) / 4) )) : 4;
+  return { name: BELTS[i][0], stripes, next: next && next[0] };
+}
+function beltSVG(pct, label) {
+  const b = beltFor(pct), c = `var(--belt-${b.name})`, tip = b.name === "black" ? "#b8222b" : "var(--belt-black)";
+  const stripes = Array.from({ length: b.stripes }, (_, i) => `<rect x="${176 - i * 7}" y="17" width="3.5" height="14" fill="#fff"/>`).join("");
+  return `<svg class="belt" viewBox="0 0 200 64" role="img" aria-label="${esc(label || `${b.name} belt, ${b.stripes} stripes`)}">
+    <rect x="2" y="14" width="196" height="20" rx="3" fill="${c}" stroke="#00000022"/>
+    <rect x="160" y="14" width="34" height="20" fill="${tip}"/>${stripes}
+    <path d="M90 30 L78 62 L89 63 L98 32Z M110 30 L122 62 L111 63 L102 32Z" fill="${c}" stroke="#00000030"/>
+    <rect x="89" y="10" width="22" height="28" rx="4" fill="${c}" stroke="#00000040"/></svg>`;
+}
+
+/* ============ helpers ============ */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function ago(t) { const s = (now2() - new Date(t)) / 1000; return s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; }
+const now2 = () => Date.now();
+const face = (id, size = 34) => { const c = COLLEAGUES[id] || { name: id, color: "#5d6475" };
+  return c.avatar ? `<span class="face" style="width:${size}px;height:${size}px;background-image:url(${esc(c.avatar)})" aria-hidden="true"></span>`
+    : `<span class="face" style="width:${size}px;height:${size}px;background:${c.color}" aria-hidden="true">${esc(c.name.split(" ").map(w => w[0]).join("").slice(0, 2))}</span>`; };
+const agentTag = a => `<span class="agent"><i style="background:var(--${a})"></i>${esc(AGENTS[a] || a)}</span>`;
+const nameOf = id => (COLLEAGUES[id] || { name: id }).name;
+const firstName = id => nameOf(id).split(" ")[0];
+const byNumber = (owner, n) => DELIVERABLES.find(d => d.owner === owner && d.number === n) || DELIVERABLES.find(d => d.number === n);
+let lastSeen = now - 20 * H; try { lastSeen = +localStorage.getItem("sensei.lastSeen") || lastSeen; } catch {}
+const fresh = d => +new Date(d.merged_at) > lastSeen;
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 5000); }
+const sorted = () => [...DELIVERABLES].sort((a, b) => new Date(b.merged_at) - new Date(a.merged_at));
+const owners = () => Object.keys(COLLEAGUES).filter(o => DELIVERABLES.some(d => d.owner === o));
+
+/* ============ views ============ */
+function deliverableRow(d) {
+  return `<li class="${fresh(d) ? "fresh" : ""}">${face(d.owner)}<div>
+    <a class="title" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
+    <div class="small muted">${esc(firstName(d.owner))} in ${esc(d.repo)} with ${agentTag(d.agent)}</div>
+    <p class="small" style="margin:6px 0 0">${esc(d.summary)}</p>
+    <div class="tags">${d.nodes.map(id => `<span class="tag ${nodeState(id) === "known" ? "mastered" : ""}">${esc(NODES[id].name)}</span>`).join("")}${d.risks.map(r => `<span class="tag risk">${esc(r)}</span>`).join("")}</div>
+  </div><span class="when">${ago(d.merged_at)}</span></li>`;
+}
+
+function viewBriefing() {
+  const newOnes = sorted().filter(fresh), os = owners();
+  const overall = Math.round(os.reduce((s, o) => s + factoryMastery(o).pct, 0) / os.length);
+  const risks = sorted().filter(d => d.risks.length).slice(0, 4);
+  return `<div class="pagehead"><div>
+      <h1>${newOnes.length ? `${newOnes.length} changes landed since you last looked` : "You're caught up with every factory"}</h1>
+      <p class="muted" style="margin-top:10px">${os.length} colleagues are shipping with agents across ${REPOS.length} repos. You understand ${overall}% of what they built.</p></div>
+      <button class="btn ghost" onclick="markSeen()">Mark everything as seen</button></div>
+    <div class="dojo-row">${os.map(o => { const m = factoryMastery(o);
+      return `<a class="rank" href="#/factory/${o}"><div class="who">${face(o)}<div><b>${esc(nameOf(o))}</b><div class="small muted">${esc(COLLEAGUES[o].focus)}</div></div></div>
+        ${beltSVG(m.pct, `${nameOf(o)}'s factory: ${beltFor(m.pct).name} belt`)}<span class="pct"><b style="color:var(--ink)">${beltFor(m.pct).name[0].toUpperCase() + beltFor(m.pct).name.slice(1)} belt</b>, ${m.pct}% understood</span>
+        ${m.rusty ? `<span class="rusty">${m.rusty} changed since you learned ${m.rusty > 1 ? "them" : "it"}</span>` : ""}</a>`; }).join("")}</div>
+    <div class="cols"><section><div class="section-title"><h2>Latest from the factories</h2></div><ul class="feed">${sorted().slice(0, 8).map(deliverableRow).join("")}</ul></section>
+      <section><div class="section-title"><h2>Worth a look</h2></div>
+        ${risks.map(d => `<div class="attention"><b>${esc(d.risks[0])}</b><p class="small muted">${esc(d.title)}, ${esc(firstName(d.owner))}'s factory</p></div>`).join("")}
+        <div style="margin-top:24px"><h2 style="margin-bottom:10px">Train next</h2>
+        ${(() => { const o = os.map(o => [o, factoryMastery(o)]).sort((a, b) => a[1].pct - b[1].pct)[0][0];
+          return `<p class="muted">${esc(nameOf(o))}'s factory is the one you know least.</p><a class="btn" style="display:inline-block;text-decoration:none" href="#/dojo/${o}">Start a quiz on it</a>`; })()}</div>
+      </section></div>`;
+}
+
+function viewFactories() {
+  return `<div class="pagehead"><div><h1>Factories</h1><p class="muted" style="margin-top:10px">Each colleague's agents and everything they shipped, across repos.</p></div></div>
+    <div class="dojo-row">${owners().map(o => { const m = factoryMastery(o), ds = DELIVERABLES.filter(d => d.owner === o);
+      return `<a class="rank" href="#/factory/${o}"><div class="who">${face(o)}<div><b>${esc(nameOf(o))}</b><div class="small muted">${ds.length} changes, ${new Set(ds.map(d => d.repo)).size} repo${new Set(ds.map(d => d.repo)).size > 1 ? "s" : ""}</div></div></div>${beltSVG(m.pct)}<span class="pct">${m.pct}% understood</span></a>`; }).join("")}</div>`;
+}
+
+function viewFactory(o) {
+  if (!COLLEAGUES[o]) return `<h1>No factory here</h1><p class="muted">Pick a colleague from <a href="#/factories">Factories</a>.</p>`;
+  const ds = sorted().filter(d => d.owner === o), m = factoryMastery(o), mix = {};
+  ds.forEach(d => mix[d.agent] = (mix[d.agent] || 0) + 1);
+  return `<div class="fhero"><div><div class="who">${face(o, 52)}<div><h1 style="font-size:32px">${esc(nameOf(o))}'s factory</h1>
+      <div class="muted">${esc(COLLEAGUES[o].focus)}, ${[...new Set(ds.map(d => d.repo))].map(esc).join(" and ")}</div></div></div>
+      <div class="mix">${Object.entries(mix).map(([a, n]) => `<span style="flex:${n};background:var(--${a})"></span>`).join("")}</div>
+      <div class="legend">${Object.entries(mix).map(([a, n]) => `<span>${agentTag(a)} ${n}</span>`).join("")}</div></div>
+    <div>${beltSVG(m.pct)}<p class="small muted" style="margin:8px 0 12px">${m.known} of ${m.total} ideas understood${m.rusty ? `, ${m.rusty} changed since` : ""}</p>
+      <a class="btn" style="display:inline-block;text-decoration:none" href="#/dojo/${o}">Quiz me on this factory</a></div></div>
+    <div class="cols"><section><h2 style="margin-bottom:12px">What they shipped</h2><ul class="feed">${ds.map(deliverableRow).join("")}</ul></section>
+    <section><h2 style="margin-bottom:12px">Ideas to know</h2><div class="concepts">${factoryNodes(o).map(n => { const s = nodeState(n.id);
+      return `<div class="concept ${s}"><b>${esc(n.name)}</b><div class="state">${n.kind === "decision" ? "Decision" : "Concept"}, ${s === "known" ? "you know this" : s === "rusty" ? "changed since you learned it" : "not learned yet"}</div></div>`; }).join("")}</div></section></div>`;
+}
+
+let cy = null, graphFilter = null;
+function viewGraph() {
+  return `<div class="pagehead"><div><h1>Change graph</h1><p class="muted" style="margin-top:10px">Who shipped what, with which agent, and which ideas tie their work together. Gold rings mark what you understand.</p></div></div>
+    <div class="filters" role="group" aria-label="Filter by colleague"><button class="filter" aria-pressed="${!graphFilter}" onclick="setGraphFilter(null)">Everyone</button>
+      ${owners().map(o => `<button class="filter" aria-pressed="${graphFilter === o}" onclick="setGraphFilter('${o}')">${esc(firstName(o))}</button>`).join("")}</div>
+    <div class="graphwrap"><div id="cy" aria-label="Interactive change graph"></div><aside class="gside" id="gside"><h3>Pick a node</h3><p class="muted small">Colleagues are large circles, changes are medium, shared ideas are diamonds. Ideas touched by several colleagues are where factories connect.</p></aside></div>`;
+}
+function setGraphFilter(o) { graphFilter = o; render(); }
+function mountGraph() {
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  const ds = DELIVERABLES.filter(d => !graphFilter || d.owner === graphFilter || d.nodes.some(id => DELIVERABLES.some(x => x.owner === graphFilter && x.nodes.includes(id))));
+  const els = [], seen = new Set(), add = (id, data) => { if (!seen.has(id)) { seen.add(id); els.push({ data: { id, ...data } }); } };
+  for (const d of ds) {
+    const pid = `pr:${d.repo}#${d.number}`;
+    add(`o:${d.owner}`, { label: firstName(d.owner), kind: "colleague", color: COLLEAGUES[d.owner].color });
+    add(pid, { label: d.title, kind: "change", color: v(`--${d.agent}`), ref: d.url });
+    els.push({ data: { source: `o:${d.owner}`, target: pid } });
+    for (const id of d.nodes) { add(id, { label: NODES[id].name, kind: "idea", state: nodeState(id), color: v("--line") }); els.push({ data: { source: pid, target: id } }); }
+  }
+  cy = cytoscape({ container: document.getElementById("cy"), elements: els, wheelSensitivity: 0.25,
+    layout: { name: "cose", animate: false, nodeRepulsion: 9000, idealEdgeLength: 70, padding: 24, componentSpacing: 60 },
+    style: [
+      { selector: "node", style: { label: "data(label)", "font-family": "IBM Plex Sans, system-ui, sans-serif", "font-size": 13, color: v("--muted"), "min-zoomed-font-size": 7, "text-valign": "bottom", "text-margin-y": 5, "text-wrap": "ellipsis", "text-max-width": 130, "background-color": "data(color)" } },
+      { selector: "node[kind='colleague']", style: { width: 56, height: 56, "font-size": 16, "font-weight": 600, color: v("--ink") } },
+      { selector: "node[kind='change']", style: { width: 26, height: 26 } },
+      { selector: "node[kind='idea']", style: { shape: "diamond", width: 30, height: 30, "background-color": v("--line"), "border-width": 2, "border-color": v("--muted") } },
+      { selector: "node[state='known']", style: { "background-color": v("--belt-yellow"), "border-color": "#b8901a", "border-width": 4 } },
+      { selector: "node[state='rusty']", style: { "border-color": v("--hanko"), "border-width": 4 } },
+      { selector: "edge", style: { width: 1.5, "line-color": v("--line"), "curve-style": "haystack" } },
+      { selector: ".dim", style: { opacity: 0.15 } },
+    ] });
+  cy.on("tap", "node", e => {
+    const n = e.target, hood = n.closedNeighborhood().add(n.neighborhood().neighborhood());
+    cy.elements().addClass("dim"); hood.removeClass("dim");
+    const side = document.getElementById("gside"), d = n.data();
+    if (d.kind === "change") { const x = DELIVERABLES.find(x => x.url === d.ref);
+      side.innerHTML = `<div class="who">${face(x.owner)}<b>${esc(nameOf(x.owner))}</b></div><h3 style="margin:12px 0 6px">${esc(x.title)}</h3><p class="small muted">${esc(x.repo)} with ${agentTag(x.agent)}, ${ago(x.merged_at)}</p><p class="small">${esc(x.summary)}</p>${x.risks.map(r => `<span class="tag risk">${esc(r)}</span>`).join("")}<p style="margin-top:12px"><a href="${esc(x.url)}" target="_blank" rel="noopener">Open the pull request</a></p>`; }
+    else if (d.kind === "idea") { const xs = DELIVERABLES.filter(x => x.nodes.includes(n.id())), who = [...new Set(xs.map(x => firstName(x.owner)))];
+      side.innerHTML = `<h3>${esc(d.label)}</h3><p class="small muted">${NODES[n.id()].kind === "decision" ? "Decision" : "Concept"} from ${esc(nameOf(NODES[n.id()].owner))}'s factory. ${d.state === "known" ? "You know this." : d.state === "rusty" ? "It changed since you learned it." : "You haven't learned this yet."}</p>
+        ${who.length > 1 ? `<p class="small"><b>Connects ${who.map(esc).join(", ")}.</b></p>` : ""}${xs.map(x => `<p class="small">${esc(x.title)}<br><span class="muted">${esc(firstName(x.owner))}, ${ago(x.merged_at)}</span></p>`).join("")}`; }
+    else side.innerHTML = `<h3>${esc(nameOf(n.id().slice(2)))}</h3><p class="small muted">${factoryMastery(n.id().slice(2)).pct}% understood</p><a class="btn" style="display:inline-block;text-decoration:none" href="#/factory/${n.id().slice(2)}">Open factory</a>`;
+  });
+  cy.on("tap", e => { if (e.target === cy) cy.elements().removeClass("dim"); });
+}
+
+/* ask: keyword retrieval over the demo graph; Claude answers arrive with the knowledge step */
+let thread = [];
+const SUGGESTIONS = ["What could cause a double charge?", "How do webhook retries work now?", "What changed in the link shortener this week?", "What did Jonas's agents ship?"];
+function answer(q) {
+  const words = q.toLowerCase().match(/[a-z]{4,}/g) || [];
+  const named = owners().find(o => q.toLowerCase().includes(firstName(o).toLowerCase()));
+  const scored = DELIVERABLES.map(d => { const hay = `${d.title} ${d.summary} ${d.risks.join(" ")} ${d.nodes.map(id => NODES[id].name).join(" ")} ${d.repo}`.toLowerCase();
+    return [d, words.filter(w => hay.includes(w.slice(0, 5))).length + (named === d.owner ? 3 : 0)]; }).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  if (!scored.length) return { text: "Nothing your colleagues shipped matches that yet. Try naming a colleague, a feature or a risk.", cites: [] };
+  const ideas = [...new Set(scored.flatMap(d => d.nodes))].slice(0, 3).map(id => NODES[id].name);
+  return { text: `${scored.length > 1 ? `${scored.length} changes are relevant` : "One change is relevant"}, tied together by ${ideas.join(", ")}. ${scored[0].summary}${scored[0].risks[0] ? ` Watch out: ${scored[0].risks[0].charAt(0).toLowerCase() + scored[0].risks[0].slice(1)}.` : ""}`, cites: scored };
+}
+function viewAsk() {
+  return `<div class="ask"><h1>Ask about your colleagues' work</h1><p class="muted" style="margin-top:10px">Answers cite the pull requests they come from.</p>
+    <div class="thread" id="thread">${thread.map(t => `<div class="q">${esc(t.q)}</div><div class="a"><p>${esc(t.a.text)}</p>${t.a.cites.map(d => `<a class="cite" href="${esc(d.url)}" target="_blank" rel="noopener"><b>${esc(d.title)}</b><div class="small muted">${esc(nameOf(d.owner))}, ${esc(d.repo)}, ${ago(d.merged_at)}</div></a>`).join("")}</div>`).join("")}</div>
+    ${thread.length ? "" : `<div class="suggest">${SUGGESTIONS.map(s => `<button class="filter" onclick="ask(${esc(JSON.stringify(s))})">${esc(s)}</button>`).join("")}</div>`}
+    <form class="composer" style="margin-top:20px" onsubmit="event.preventDefault(); ask(this.q.value); this.q.value=''"><input name="q" placeholder="Ask anything about what shipped" aria-label="Your question" autocomplete="off"><button class="btn">Ask</button></form></div>`;
+}
+function ask(q) { if (!q.trim()) return; thread.push({ q, a: answer(q) }); render(); document.querySelector(".composer input").focus(); }
+
+/* dojo */
+let quiz = null;
+function viewDojo(o) {
+  if (!o || !QUIZZES[o]) return `<div class="pagehead"><div><h1>Dojo</h1><p class="muted" style="margin-top:10px">Prove you understand a colleague's factory. Correct answers raise your belt, and ideas that change later need relearning.</p></div></div>
+    <div class="dojo-row">${owners().filter(x => QUIZZES[x]).map(x => { const m = factoryMastery(x);
+      return `<a class="rank" href="#/dojo/${x}"><div class="who">${face(x)}<b>${esc(nameOf(x))}</b></div>${beltSVG(m.pct)}<span class="pct">${QUIZZES[x].length + 1} questions, ${m.pct}% understood</span></a>`; }).join("")}</div>`;
+  if (!quiz || quiz.owner !== o) quiz = { owner: o, i: 0, picked: null, results: [], before: factoryMastery(o).pct, explain: null };
+  const qs = QUIZZES[o], total = qs.length + 1;
+  const bar = `<div class="progress" aria-hidden="true">${Array.from({ length: total }, (_, i) => `<span class="${quiz.results[i] === true ? "ok" : quiz.results[i] === false ? "bad" : i === quiz.i ? "done" : ""}"></span>`).join("")}</div>`;
+  const head = `<a href="#/dojo" class="small muted">Back to the dojo</a><h2 style="margin-top:10px">${esc(nameOf(o))}'s factory</h2>${bar}`;
+  if (quiz.i < qs.length) {
+    const q = qs[quiz.i], d = byNumber(o, q.cite);
+    return `<div class="quiz">${head}<div class="kind">${q.kind} question ${quiz.i + 1} of ${total}</div><div class="question">${esc(q.q)}</div>
+      <div class="options">${q.options.map((opt, k) => `<button class="option ${quiz.picked === null ? "" : k === q.answer ? "right" : k === quiz.picked ? "wrong" : ""}" ${quiz.picked !== null ? "disabled" : ""} onclick="pick(${k})">${esc(opt)}</button>`).join("")}</div>
+      ${quiz.picked === null ? "" : `<div class="feedback"><b>${quiz.picked === q.answer ? "Right." : "Not quite."}</b> From <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>: ${esc(d.summary)}
+        <div style="margin-top:12px"><button class="btn" onclick="nextQ()" autofocus>Next question</button></div></div>`}</div>`;
+  }
+  if (quiz.i === qs.length) {
+    const e = EXPLAIN[o];
+    return `<div class="quiz">${head}<div class="kind">Explain it back, question ${total} of ${total}</div><div class="question">${esc(e.prompt)}</div>
+      ${quiz.explain === null ? `<form onsubmit="event.preventDefault(); grade(this.t.value)"><textarea name="t" aria-label="Your explanation" placeholder="Write it as you would to a teammate"></textarea><div style="margin-top:12px"><button class="btn">Check my explanation</button></div></form>`
+      : `<div class="feedback"><b>${quiz.explain.ok ? "Solid explanation." : "Close, but it misses the key point."}</b> ${quiz.explain.ok ? "" : `Sensei looked for: ${esc(quiz.explain.missing.join(", "))}.`}<div style="margin-top:12px"><button class="btn" onclick="nextQ()">See my belt</button></div></div>`}</div>`;
+  }
+  const after = factoryMastery(o), b0 = beltFor(quiz.before), b1 = beltFor(after.pct), right = quiz.results.filter(Boolean).length;
+  return `<div class="quiz result">${head}<h1>${b1.name !== b0.name ? `${b1.name[0].toUpperCase() + b1.name.slice(1)} belt earned` : right === total ? "Perfect round" : `${right} of ${total} right`}</h1>
+    <div class="${b1.name !== b0.name ? "promo" : ""}">${beltSVG(after.pct)}</div>
+    <p class="muted">You understand ${after.pct}% of ${esc(nameOf(o))}'s factory, up from ${quiz.before}%.</p>
+    <div style="display:flex;gap:10px;justify-content:center;margin-top:18px"><button class="btn ghost" onclick="quiz=null; render()">Try again</button><a class="btn" style="text-decoration:none" href="#/graph">See it on the graph</a></div></div>`;
+}
+function pick(k) { const q = QUIZZES[quiz.owner][quiz.i]; quiz.picked = k; quiz.results[quiz.i] = k === q.answer;
+  if (k === q.answer) { mastery[q.node] = Date.now(); saveMastery(); } render(); }
+function nextQ() { quiz.i++; quiz.picked = null; render(); }
+function grade(text) { // ponytail: keyword check stands in for Claude grading until the knowledge step
+  const e = EXPLAIN[quiz.owner], t = text.toLowerCase(), hit = e.keywords.filter(k => t.includes(k));
+  const ok = hit.length >= 2; quiz.explain = { ok, missing: e.keywords.filter(k => !hit.includes(k)).slice(0, 3) }; quiz.results[QUIZZES[quiz.owner].length] = ok;
+  if (ok) { byNumber(quiz.owner, e.cite).nodes.forEach(id => mastery[id] = Date.now()); saveMastery(); } render(); }
+function markSeen() { lastSeen = Date.now(); try { localStorage.setItem("sensei.lastSeen", lastSeen); } catch {} render(); toast("Marked everything as seen"); }
+
+/* ============ router ============ */
+function render() {
+  const [, route = "", arg] = location.hash.split("/");
+  const main = document.getElementById("main");
+  if (cy) { cy.destroy(); cy = null; }
+  const views = { "": viewBriefing, factories: viewFactories, factory: () => viewFactory(arg), graph: viewGraph, ask: viewAsk, dojo: () => viewDojo(arg) };
+  main.innerHTML = (views[route] || viewBriefing)();
+  const nav = { "": "briefing", factory: "factories" }[route] ?? route;
+  document.querySelectorAll("[data-nav]").forEach(a => a.dataset.nav === nav ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (route === "graph") mountGraph();
+}
+let lastRoute = location.hash;
+addEventListener("hashchange", () => { if (location.hash.split("/")[1] !== "dojo") quiz = null; render(); if (lastRoute !== location.hash) { scrollTo(0, 0); document.getElementById("main").focus({ preventScroll: true }); } lastRoute = location.hash; });
+
+/* ============ live watcher: merge new real PRs into the demo world ============ */
+async function watch() {
+  const el = document.getElementById("watch");
+  try {
+    const r = await (await fetch("/api/deliverables")).json();
+    const added = [];
+    for (const d of r.deliverables) {
+      if (DELIVERABLES.some(x => x.url === d.url)) continue;
+      const owner = d.owner; COLLEAGUES[owner] ??= { name: owner, focus: d.repo.split("/")[1], color: "#1e2f5c", avatar: `https://github.com/${encodeURIComponent(owner)}.png?size=80`, live: true };
+      const risks = ((d.body || "").match(/##\s*Risks[^\n]*\n([\s\S]*?)(?=\n##|$)/i)?.[1] || "").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s+|\*\*/g, ""));
+      const x = { repo: d.repo, number: d.number, owner, agent: d.agent || "human", merged_at: d.merged_at, additions: d.additions, deletions: d.deletions, title: d.title, url: d.url, files: d.files,
+        summary: ((d.body || "").match(/##\s*Summary[^\n]*\n([\s\S]*?)(?=\n##|$)/i)?.[1] || "").trim().split("\n")[0] || "Waiting for Sensei to read this change.", risks, nodes: [] };
+      DELIVERABLES.push(x); added.push(x);
+    }
+    if (!REPOS.length || r.repos.some(x => !REPOS.includes(x))) r.repos.forEach(x => REPOS.includes(x) || REPOS.push(x));
+    el.innerHTML = `<span class="pulse"></span>Watching <b>${REPOS.length} repos</b><br><span style="opacity:.8">Checked ${ago(r.polled_at * 1000)}</span>`;
+    if (added.length && watch.started) { toast(`${firstName(added[0].owner)}'s factory just shipped: ${added[0].title}`); render(); }
+    else if (added.length) render();
+  } catch { el.innerHTML = `<span class="pulse off"></span>Watcher unreachable. Showing demo data.`; }
+  watch.started = true;
+}
+render(); watch(); setInterval(watch, 15000);
+</script>
+</body>
+</html>
